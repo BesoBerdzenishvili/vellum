@@ -1,0 +1,6 @@
+# Windows: link the C runtime statically (also removes the Visual C++ redistributable requirement).
+# The ONNX Runtime and espeak-ng code behind the built-in voice engine is built against the static
+# runtime. Mixing it with the DLL runtime that Rust uses by default (see the LNK4098 "libcmt.lib
+# conflicts" warnings) makes the app abort on start with "Debug Assertion Failed ... debug_heap.cpp".
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

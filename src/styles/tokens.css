@@ -1,0 +1,74 @@
+/* Design tokens. Swiss modernism: one grid, one grotesque, hairline structure, a single signal colour.
+   Light is cool paper-grey. Dark is dark GREY, never black, with soft white text, to avoid eye strain.
+   Edit values here only; components must not hard-code colours. */
+:root,
+:root[data-theme="light"] {
+  --bg: #e8e9ec;
+  --surface: #f5f5f7;
+  --surface-2: #ececef;
+  --canvas: #d9dbe0;
+  --paper: #ffffff;
+  --ink: #14161a;
+  --ink-2: #474c55;
+  --ink-3: #777d89;
+  --rule: #c3c6cd;
+  --rule-strong: #14161a;
+  --accent: #3a45ee;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(58, 69, 238, 0.1);
+  --danger: #d52b26;
+  --danger-soft: rgba(213, 43, 38, 0.1);
+  --ok: #17794f;
+  --page-filter: none;
+  --shadow-page: 0 0 0 1px rgba(20, 22, 26, 0.12), 0 10px 30px -12px rgba(20, 22, 26, 0.35);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #2a2d33;
+  --surface: #32363d;
+  --surface-2: #3a3e46;
+  --canvas: #24272c;
+  --paper: #ffffff;
+  --ink: #f1f2f4;
+  --ink-2: #c0c4cc;
+  --ink-3: #8f95a0;
+  --rule: #474c56;
+  --rule-strong: #f1f2f4;
+  --accent: #8f99ff;
+  --accent-ink: #14161a;
+  --accent-soft: rgba(143, 153, 255, 0.14);
+  --danger: #ff837d;
+  --danger-soft: rgba(255, 131, 125, 0.14);
+  --ok: #5fd0a0;
+  /* White pages are the biggest glare source in a dark UI: take the edge off by default. */
+  --page-filter: brightness(0.87) contrast(1.02);
+  --shadow-page: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"][data-invert="true"] {
+  /* Smart invert for night reading: text becomes light on dark gray. Images are inverted too, which is the trade-off. */
+  --page-filter: invert(0.9) hue-rotate(180deg) brightness(0.95);
+}
+
+:root {
+  --font-ui: "Hanken Grotesk Variable", "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-num: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* type scale (px): 11 12 13 15 20 28 */
+  --fs-1: 11px;
+  --fs-2: 12px;
+  --fs-3: 13px;
+  --fs-4: 15px;
+  --fs-5: 20px;
+  --fs-6: 28px;
+
+  --u: 4px; /* spacing unit; everything is a multiple */
+  --radius: 2px;
+  --toolbar-h: 44px;
+  --status-h: 24px;
+  --rail-w: 224px;
+  --panel-w: 384px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}

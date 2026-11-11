@@ -1,0 +1,108 @@
+//! Vellum: a local-first PDF workbench with on-device AI.
+//! Architecture overview: docs/ARCHITECTURE.md
+pub mod ai;
+pub mod chats;
+pub mod context;
+pub mod error;
+pub mod events;
+pub mod pdf;
+pub mod rag;
+pub mod settings;
+pub mod state;
+pub mod tools;
+pub mod tts;
+
+#[cfg(any(feature = "desktop", feature = "check-commands"))]
+pub mod commands;
+
+/// App version from Cargo.toml: the single source of truth (see docs/VERSIONING.md).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(feature = "desktop")]
+pub fn run() {
+    use commands::{ai as c_ai, chats as c_chats, context as c_ctx, models, pdf as c_pdf, tts as c_tts};
+    use tauri::Manager;
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&config_dir)?;
+            std::fs::create_dir_all(&data_dir)?;
+            let app_state = state::AppState::new(config_dir, data_dir.clone());
+            // Auto-delete: old unpinned chats go at start-up (0 days means keep forever).
+            let _ = chats::prune(&chats::dir(&data_dir), app_state.settings().chat_retention_days, chats::now_ms());
+            app.manage(app_state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_version,
+            // models
+            models::get_settings,
+            models::list_models,
+            models::add_server,
+            models::link_folder,
+            models::update_server,
+            models::remove_source,
+            models::import_model,
+            models::set_active_models,
+            models::set_runtime_paths,
+            models::runtime_status,
+            // chat + retrieval
+            c_ai::chat_send,
+            c_ai::ai_complete,
+            c_ai::chat_cancel,
+            c_ai::ui_tool_result,
+            c_ai::rag_index,
+            c_ai::rag_drop,
+            c_ai::rag_search,
+            c_ai::rag_status,
+            // saved chats + files in a chat
+            c_chats::chat_list,
+            c_chats::chat_load,
+            c_chats::chat_save,
+            c_chats::chat_delete,
+            c_chats::chat_delete_all,
+            c_chats::chat_count_older,
+            c_chats::set_chat_retention,
+            c_ctx::path_info,
+            c_ctx::folder_scan,
+            c_ctx::rag_index_file,
+            // speech
+            c_tts::tts_voices,
+            c_tts::tts_split,
+            c_tts::tts_chunk,
+            c_tts::tts_coverage,
+            c_tts::tts_prerender,
+            c_tts::tts_cancel,
+            c_tts::tts_cache_stats,
+            c_tts::tts_cache_clear,
+            // documents
+            c_pdf::pdf_stat,
+            c_pdf::pdf_read_range,
+            c_pdf::pdf_fingerprint,
+            c_pdf::sibling_path,
+            c_pdf::pdf_save_annotations,
+            c_pdf::pdf_organize,
+            c_pdf::pdf_flatten_pages,
+            c_pdf::compare_texts,
+            c_pdf::run_tool,
+            c_pdf::write_text_file,
+            c_pdf::open_url,
+            c_pdf::ocr_start,
+            c_pdf::ocr_page,
+            c_pdf::ocr_finish,
+            c_pdf::ocr_cancel,
+            c_pdf::ocr_available,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Vellum");
+}
+
+/// Shown in About and the footer. Same value as package.json and tauri.conf.json (synced by scripts/sync-version.mjs).
+#[cfg(feature = "desktop")]
+#[tauri::command]
+fn app_version() -> &'static str {
+    VERSION
+}
