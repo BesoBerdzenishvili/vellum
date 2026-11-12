@@ -8,3 +8,4 @@ src-tauri/gen/
 public/pdfjs/
 .zipignore
 zipper.bat
+package-lock.json
