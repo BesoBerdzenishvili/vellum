@@ -27,7 +27,7 @@ export async function openDialog() {
 }
 
 /** Save everything you changed: marks, form values, page changes, the outline and contents links.
- *  `asCopy` asks for a new file; otherwise the original is replaced after a one-time .bak copy. */
+ *  `asCopy` asks for a new file; otherwise the original is replaced (atomically, with no backup copy). */
 export async function saveDocument(asCopy: boolean): Promise<boolean> {
   const s = useApp.getState();
   const d = requireDoc();
@@ -41,7 +41,7 @@ export async function saveDocument(asCopy: boolean): Promise<boolean> {
     out = chosen;
   }
   const page = s.currentPage;
-  const res = await api.saveAnnotations(d.path, out, annots, forms, !asCopy, { ops, outline, links });
+  const res = await api.saveAnnotations(d.path, out, annots, forms, { ops, outline, links });
   const parts = [
     res.written ? `${res.written} annotation${res.written === 1 ? "" : "s"}` : "",
     forms.length ? `${forms.length} field${forms.length === 1 ? "" : "s"}` : "",

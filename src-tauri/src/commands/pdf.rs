@@ -94,7 +94,7 @@ pub struct SaveResult {
 /// Write the user's annotations, signatures and form values into the PDF, together with any page changes, outline and
 /// contents links. `ops` is the page list as the reader shows it (null leaves the pages alone); `outline` null leaves the
 /// outline alone and `[]` removes it. Pages are applied first, so marks, links and outline entries use the numbers you see.
-/// If `output_path` equals `path` the original is replaced atomically, after a one-time `.bak` copy when `backup` is true.
+/// If `output_path` equals `path` the original is replaced atomically (temp file, then rename). No backup copy is made.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn pdf_save_annotations(
@@ -102,7 +102,6 @@ pub async fn pdf_save_annotations(
     output_path: String,
     annots: Vec<AnnotSpec>,
     forms: Vec<FormValue>,
-    backup: bool,
     ops: Option<Vec<PageOp>>,
     outline: Option<Vec<OutlineItem>>,
     links: Vec<LinkSpec>,
@@ -111,21 +110,16 @@ pub async fn pdf_save_annotations(
         let (src, out) = (PathBuf::from(&path), PathBuf::from(&output_path));
         let mut doc = pdf::load(&src)?;
         let written = pdf::apply_edits(&mut doc, &pdf::Edits { annots: &annots, forms: &forms, ops: ops.as_deref(), outline: outline.as_deref(), links: &links })?;
-        write_output(&mut doc, &src, &out, backup)?;
+        write_output(&mut doc, &src, &out)?;
         Ok(SaveResult { output_path, written })
     })
     .await?
 }
 
-fn write_output(doc: &mut lopdf::Document, src: &Path, out: &Path, backup: bool) -> AppResult<()> {
+/// Write `doc` to `out`. When `out` is the source file it is replaced atomically, so a failed write leaves the original intact.
+fn write_output(doc: &mut lopdf::Document, src: &Path, out: &Path) -> AppResult<()> {
     let same = out == src || std::fs::canonicalize(out).ok().zip(std::fs::canonicalize(src).ok()).map(|(a, b)| a == b).unwrap_or(false);
     if same {
-        if backup {
-            let bak = PathBuf::from(format!("{}.bak", src.display()));
-            if !bak.exists() {
-                std::fs::copy(src, &bak)?;
-            }
-        }
         let tmp = PathBuf::from(format!("{}.saving", out.display()));
         pdf::save(doc, &tmp)?;
         std::fs::rename(&tmp, out)?;
@@ -142,7 +136,7 @@ pub async fn pdf_organize(path: String, output_path: String, ops: Vec<PageOp>) -
         let src = PathBuf::from(&path);
         let mut doc = pdf::load(&src)?;
         organize::organize(&mut doc, &ops)?;
-        write_output(&mut doc, &src, Path::new(&output_path), false)?;
+        write_output(&mut doc, &src, Path::new(&output_path))?;
         Ok(output_path)
     })
     .await?

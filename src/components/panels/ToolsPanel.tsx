@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api } from "../../lib/api";
+import { useEffect, useState } from "react";
+import { api, type IndexCacheStats } from "../../lib/api";
 import { basename, pickPdfs } from "../../lib/bridge";
 import type { ExportFormat } from "../../lib/export";
 import { applyRedactions, exportDocument, markRedactions, runOcr } from "../../lib/flows";
@@ -56,6 +56,7 @@ export function ToolsPanel() {
       <Section title="Pages, merge and split" icon="split"><Pages disabled={disabled} run={run} tool={tool} /></Section>
       <Section title="Compare two versions" icon="compare"><Compare disabled={disabled} run={run} /></Section>
       <Section title="Export text" icon="export"><Export disabled={disabled} run={run} /></Section>
+      <Section title="Search index cache" icon="trash"><IndexCache /></Section>
 
       {last?.outputPaths && last.outputPaths.length > 1 && (
         <div className="result-list">
@@ -246,6 +247,36 @@ function DiffView({ report, onPage }: { report: DiffReport; onPage: (p: number) 
         </details>
       ))}
     </div>
+  );
+}
+
+const sizeText = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`);
+
+/** The assistant's saved search indexes (Tauri's cache folder). Vellum already removes ones unused for 30 days and
+ *  keeps the folder under 1.5 GB; this clears them by hand. They are built again the next time a file is read. */
+function IndexCache() {
+  const notify = useApp((s) => s.notify);
+  const [stats, setStats] = useState<IndexCacheStats | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => api.indexCacheStats().then(setStats).catch(() => setStats(null));
+  useEffect(() => { void refresh(); }, []);
+  const clear = async () => {
+    const ok = await confirmDelete("the saved search indexes", { verb: "Clear", detail: "The assistant reads your files again the next time it needs them." });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const freed = await api.indexCacheClear();
+      notify(`Cleared the search index cache (${sizeText(freed)} freed).`, "ok");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), "error");
+    } finally { setBusy(false); void refresh(); }
+  };
+  return (
+    <>
+      <p className="muted small">The assistant saves what it read from your files so it need not read them again. Indexes unused for 30 days are removed automatically, and the oldest go first if the cache passes 1.5 GB.</p>
+      <div className="muted small num">{stats ? (stats.documents ? `${stats.documents} saved ${stats.documents === 1 ? "index" : "indexes"}, ${sizeText(stats.totalBytes)}` : "Nothing saved") : "Size unknown"}</div>
+      <button className="btn" disabled={busy || !stats?.documents} onClick={() => void clear()}>Clear cache</button>
+    </>
   );
 }
 

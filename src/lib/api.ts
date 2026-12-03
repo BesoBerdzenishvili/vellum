@@ -6,6 +6,7 @@ import type {
 
 export interface Voice { id: string; label: string }
 export interface CacheStats { totalBytes: number; totalFiles: number; documents: number }
+export interface IndexCacheStats { totalBytes: number; documents: number }
 export interface Coverage { cached: number; total: number }
 export interface RagStatus { chunks: number; semantic: boolean; warning: string | null }
 export interface OcrPageResult { page: number; skewCorrected: number; textLayer: boolean }
@@ -47,6 +48,10 @@ export const api = {
   ragDrop: (docKey: string) => call<void>("rag_drop", { docKey }),
   /** Which of these keys already have a search index. */
   ragStatus: (keys: string[]) => call<string[]>("rag_status", { keys }),
+  /** Size of the saved search indexes (Tauri's cache folder). */
+  indexCacheStats: () => call<IndexCacheStats>("index_cache_stats"),
+  /** Delete every saved search index. Returns the bytes freed. */
+  indexCacheClear: () => call<number>("index_cache_clear"),
   ragIndexFile: (path: string) => call<{ key: string; status: RagStatus }>("rag_index_file", { path }),
 
   // saved chats
@@ -77,8 +82,8 @@ export const api = {
   pdfReadRange: (path: string, start: number, length: number) => call<ArrayBuffer>("pdf_read_range", { path, start, length }),
   pdfFingerprint: (path: string) => call<string>("pdf_fingerprint", { path }),
   siblingPath: (path: string, suffix: string) => call<string>("sibling_path", { path, suffix }),
-  saveAnnotations: (path: string, outputPath: string, annots: AnnotSpec[], forms: FormValue[], backup: boolean, extra: SaveExtra = {}) =>
-    call<{ outputPath: string; written: number }>("pdf_save_annotations", { path, outputPath, annots, forms, backup, ops: extra.ops ?? null, outline: extra.outline ?? null, links: extra.links ?? [] }),
+  saveAnnotations: (path: string, outputPath: string, annots: AnnotSpec[], forms: FormValue[], extra: SaveExtra = {}) =>
+    call<{ outputPath: string; written: number }>("pdf_save_annotations", { path, outputPath, annots, forms, ops: extra.ops ?? null, outline: extra.outline ?? null, links: extra.links ?? [] }),
   organize: (path: string, outputPath: string, ops: { source: number; rotate: number }[]) => call<string>("pdf_organize", { path, outputPath, ops }),
   flattenPages: (path: string, outputPath: string, pages: FlattenPage[], stripBookmarks: boolean) =>
     call<{ outputPath: string; written: number }>("pdf_flatten_pages", { path, outputPath, pages, stripBookmarks }),
