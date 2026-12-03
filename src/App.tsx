@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { EVENTS } from "./lib/api";
+import { api, EVENTS } from "./lib/api";
 import { isTauri, on, onFileDrop, onWindowClose } from "./lib/bridge";
 import { confirmDelete, annotLabel, guardUnsaved } from "./lib/guard";
 import { onRenderProgress } from "./lib/audio";
@@ -36,6 +36,13 @@ export function App() {
     // Closing the window with unsaved changes asks first.
     keep(onWindowClose(() => guardUnsaved("close")));
     keep(onFileDrop((paths) => { if (paths[0]) void useApp.getState().open(paths[0]); }));
+    // A PDF opened with Vellum from Explorer: at start-up it comes as a launch argument we ask for here;
+    // when the app is already running, Rust sends it as an event. Either way it opens like a dropped file.
+    const openFromOs = (paths: string[]) => {
+      if (paths[0]) void useApp.getState().open(paths[0]);
+    };
+    api.takeLaunchFiles().then(openFromOs).catch(() => {});
+    keep(on<string[]>(EVENTS.openFiles, openFromOs));
     return () => { dead = true; offs.forEach((u) => u()); };
   }, []);
 

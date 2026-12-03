@@ -1,6 +1,6 @@
 [package]
 name = "vellum"
-version = "0.1.0"
+version = "0.2.1"
 description = "A modern local PDF reader and AI workspace"
 authors = ["Vellum Contributors"]
 edition = "2021"
@@ -17,6 +17,7 @@ tauri = { version = "2.0.0-rc", features = [] }
 tauri-plugin-shell = "2.0.0-rc"
 tauri-plugin-dialog = "2.0.0-rc"
 tauri-plugin-fs = "2.0.0-rc"
+tauri-plugin-single-instance = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.38", features = ["full"] }
@@ -56,8 +57,5 @@ opt-level = 0
 # The C/C++ parts of the voice engine are built with CMake. At opt-level 0 CMake makes a Debug build,
 # which links the debug C runtime (/MDd). Rust always uses the release runtime (/MD), and mixing them
 # aborts with "Debug Assertion Failed ... debug_heap.cpp". Optimising these two crates keeps them on /MD.
-[profile.dev.package.espeak-rs-sys]
-opt-level = 2
-
-[profile.dev.package.sonic-rs-sys]
-opt-level = 2
+[profile.dev.build-override]
+debug-assertions = false

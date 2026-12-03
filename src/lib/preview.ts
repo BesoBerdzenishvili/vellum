@@ -77,6 +77,8 @@ export async function previewCall<T>(cmd: string, args: Record<string, unknown> 
   switch (cmd) {
     case "app_version":
       return r("preview");
+    case "take_launch_files":
+      return r([]);
     case "get_settings":
       return r(settings);
     case "list_models": {

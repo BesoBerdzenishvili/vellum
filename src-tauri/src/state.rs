@@ -25,6 +25,8 @@ pub struct AppState {
     /// Cancel flags for running chats and audio renders, by run id.
     pub runs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub ocr_jobs: tokio::sync::Mutex<HashMap<String, OcrJob>>,
+    /// PDFs the app was launched with (file association, "Open with"), until the UI takes them.
+    pub launch_files: Mutex<Vec<String>>,
 }
 
 impl AppState {
@@ -39,6 +41,7 @@ impl AppState {
             pending_ui: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             ocr_jobs: tokio::sync::Mutex::new(HashMap::new()),
+            launch_files: Mutex::new(Vec::new()),
         }
     }
 

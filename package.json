@@ -1,7 +1,7 @@
 {
   "name": "vellum",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "license": "MIT",
   "description": "Vellum: a local-first PDF workbench with on-device AI. Version is synced from src-tauri/Cargo.toml (see docs/VERSIONING.md).",
