@@ -41,7 +41,11 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&config_dir)?;
             std::fs::create_dir_all(&data_dir)?;
-            let app_state = state::AppState::new(config_dir, data_dir.clone());
+            let cache_dir = app.path().app_cache_dir()?;
+            std::fs::create_dir_all(&cache_dir)?;
+            let app_state = state::AppState::new(config_dir, data_dir.clone(), cache_dir);
+            // Saved search indexes: drop the ones unused for 30 days, then the least used if over 1.5 GB.
+            let _ = rag::store::prune_default(&app_state.index_cache_dir());
             // Auto-delete: old unpinned chats go at start-up (0 days means keep forever).
             let _ = chats::prune(&chats::dir(&data_dir), app_state.settings().chat_retention_days, chats::now_ms());
             // A PDF opened with Vellum (double-click, "Open with", or the default-app setting) arrives as a
@@ -75,6 +79,8 @@ pub fn run() {
             c_ai::rag_drop,
             c_ai::rag_search,
             c_ai::rag_status,
+            c_ai::index_cache_stats,
+            c_ai::index_cache_clear,
             // saved chats + files in a chat
             c_chats::chat_list,
             c_chats::chat_load,

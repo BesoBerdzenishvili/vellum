@@ -5,7 +5,7 @@ use crate::ai::{embed, resolve};
 use crate::context;
 use crate::error::{AppError, AppResult};
 use crate::events::{names, Emitter};
-use crate::rag::{retrieve_multi, DocIndex, Hit};
+use crate::rag::{retrieve_multi, store, DocIndex, Hit};
 use crate::state::AppState;
 use crate::tools::{self, Side, ToolContext};
 use serde::{Deserialize, Serialize};
@@ -359,19 +359,49 @@ pub(crate) async fn index_pages(app: &AppHandle<Rt>, state: &AppState, doc_key: 
         }
     }
     let semantic = index.vectors.is_some();
-    state.indexes.lock().map_err(|_| AppError::msg("internal lock error"))?.insert(doc_key, Arc::new(index));
+    index.model = if semantic { settings.active.embedding.clone() } else { None };
+    // Keep a copy in the cache folder so the document is not read and embedded again next time (and after a restart).
+    // A failure here only costs that speed-up, so it is not an error.
+    let dir = state.index_cache_dir();
+    let index = Arc::new(index);
+    let saved = index.clone();
+    let key = doc_key.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        if store::save(&dir, &key, &saved).is_ok() {
+            store::prune_default(&dir);
+        }
+    })
+    .await;
+    state.indexes.lock().map_err(|_| AppError::msg("internal lock error"))?.insert(doc_key, index);
     Ok(RagStatus { chunks, semantic, warning })
 }
 
-/// Which of these keys already have an index, so files that were read before are not read again.
+/// Which of these keys already have an index (in memory or in the cache folder), so files that were read before
+/// are not read again. Indexes found in the cache folder are loaded into memory here, ready for search.
 #[tauri::command]
-pub fn rag_status(state: State<'_, AppState>, keys: Vec<String>) -> Vec<String> {
-    match state.indexes.lock() {
-        Ok(m) => keys.into_iter().filter(|k| m.contains_key(k)).collect(),
-        Err(_) => vec![],
-    }
+pub async fn rag_status(app: AppHandle<Rt>, keys: Vec<String>) -> AppResult<Vec<String>> {
+    let handle = app.clone();
+    Ok(tokio::task::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        keys.into_iter().filter(|k| state.cached_index(k).is_some()).collect()
+    })
+    .await?)
 }
 
+/// Size of the saved search indexes.
+#[tauri::command]
+pub fn index_cache_stats(state: State<'_, AppState>) -> store::IndexCacheStats {
+    store::stats(&state.index_cache_dir())
+}
+
+/// Delete every saved search index. Returns the bytes freed. Indexes already in memory keep working until the
+/// app closes; they are saved again the next time a document is read.
+#[tauri::command]
+pub fn index_cache_clear(state: State<'_, AppState>) -> u64 {
+    store::clear(&state.index_cache_dir())
+}
+
+/// Free the in-memory copy (the saved copy in the cache folder stays, so reopening the file is quick).
 #[tauri::command]
 pub fn rag_drop(state: State<'_, AppState>, doc_key: String) {
     if let Ok(mut m) = state.indexes.lock() {
@@ -381,13 +411,7 @@ pub fn rag_drop(state: State<'_, AppState>, doc_key: String) {
 
 #[tauri::command]
 pub async fn rag_search(app: AppHandle<Rt>, state: State<'_, AppState>, doc_key: String, query: String, k: Option<usize>) -> AppResult<Vec<Hit>> {
-    let index = state
-        .indexes
-        .lock()
-        .map_err(|_| AppError::msg("internal lock error"))?
-        .get(&doc_key)
-        .cloned()
-        .ok_or_else(|| AppError::msg("This document has not been indexed yet."))?;
+    let index = state.indexes.lock().map_err(|_| AppError::msg("internal lock error"))?.get(&doc_key).cloned().ok_or_else(|| AppError::msg("This document has not been indexed yet."))?;
     let qv = if index.vectors.is_some() { query_vector(&app, &query).await } else { None };
     Ok(index.retrieve(&query, qv.as_deref(), k.unwrap_or(8).clamp(1, 30)))
 }

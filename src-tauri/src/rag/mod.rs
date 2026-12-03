@@ -1,12 +1,14 @@
 //! Per-document retrieval index. BM25 always works with zero models; if an embedding model is
 //! active, vectors are added and the two rankings are fused with reciprocal rank fusion.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+pub mod store;
 
 const CHUNK_CHARS: usize = 1000;
 const OVERLAP_CHARS: usize = 150;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Chunk {
     pub page: u32,
     pub text: String,
@@ -31,6 +33,8 @@ pub struct DocIndex {
     len: Vec<usize>,
     avg_len: f32,
     pub vectors: Option<Vec<Vec<f32>>>,
+    /// Id of the embedding model that made `vectors`. Saved with the index so vectors are only reused by the same model.
+    pub model: Option<String>,
 }
 
 pub fn tokenize(s: &str) -> Vec<String> {
@@ -74,7 +78,12 @@ pub fn chunk_pages(pages: &[(u32, String)]) -> Vec<Chunk> {
 
 impl DocIndex {
     pub fn build(pages: &[(u32, String)]) -> DocIndex {
-        let chunks = chunk_pages(pages);
+        Self::from_chunks(chunk_pages(pages))
+    }
+
+    /// Rebuild the word statistics from chunks. Used by `build` and when an index is read back from the cache,
+    /// so only the chunks (and vectors) need to be stored.
+    pub fn from_chunks(chunks: Vec<Chunk>) -> DocIndex {
         let mut tf = Vec::with_capacity(chunks.len());
         let mut df: HashMap<String, u32> = HashMap::new();
         let mut len = Vec::with_capacity(chunks.len());
@@ -91,7 +100,7 @@ impl DocIndex {
             tf.push(m);
         }
         let avg_len = if len.is_empty() { 0.0 } else { len.iter().sum::<usize>() as f32 / len.len() as f32 };
-        DocIndex { chunks, tf, df, len, avg_len, vectors: None }
+        DocIndex { chunks, tf, df, len, avg_len, vectors: None, model: None }
     }
 
     fn bm25(&self, query: &str) -> Vec<(usize, f32)> {

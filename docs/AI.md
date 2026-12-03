@@ -19,6 +19,17 @@ Loop: up to 8 steps, tool results clipped to 12k chars; a text-form `<tool_call>
 ## RAG
 Per-file index: 1000-char chunks, 150 overlap. BM25 always; if an embedding model is active, scores are fused with reciprocal-rank fusion (meaning-based ranking is used only when every searched file was embedded by the same model). A chat searches all its files together. Answers cite `[p. N]` for the open document, `[name.pdf p. N]` for another file and `[notes.txt]` for a file without pages; the UI turns them into links (a link to another PDF opens it first). No cloud calls.
 
+## Search-index cache
+Each file's index (its chunks, and the embeddings when an embedding model is active) is saved in Tauri's cache folder, `app_cache_dir()/index/<fingerprint>.vidx` (on Windows, under `%LOCALAPPDATA%\<app id>`). Reading the same file again, in another chat or after a restart, loads it instead of reading and embedding the file. Code: `rag/store.rs`; `AppState::cached_index` is the one way to get an index (memory first, then disk).
+- **It is only a cache.** Every file can be rebuilt, so anything may be deleted at any time. A missing or damaged file is simply built again.
+- **Age limit:** an index not used for 30 days is deleted. "Used" is the file's modified time, which is set when it is saved and when it is loaded.
+- **Size limit:** over 1.5 GB, the least recently used indexes are deleted until it fits. Limits are `MAX_AGE_DAYS` and `MAX_BYTES` in `rag/store.rs`.
+- **When it runs:** at start-up and after each save.
+- **Embeddings** are reused only by the model that made them. If the active embedding model changed (or none was active when it was saved) the file is built again; with no embedding model active, only keyword search is used.
+- **Fingerprint** is `pdf_fingerprint` (size plus first and last 4 MB), so an edited file gets a new index and the old one ages out.
+- **Manual clear:** Tools → **Search index cache** shows the size and has **Clear cache**. Indexes already in memory keep working until the app closes. `rag_drop` only frees memory.
+- The assistant has no tool for clearing it (see `docs/TOOLS.md`, "Deliberately not exposed").
+
 ## Saved chats and files
 - Every chat is saved on this computer (`<data>/chats/`). The Assistant tab has a **Chats** list across all documents: search, rename, pin, delete, delete all.
 - **Delete chats automatically:** Keep forever (default), 7 days, 30 days, 90 days, 1 year. Counted from the last use; pinned chats are kept. Choosing a shorter period first says how many chats it would remove.
@@ -29,4 +40,4 @@ Per-file index: 1000-char chunks, 150 overlap. BM25 always; if an embedding mode
 - **Safety:** attached files are read-only. If a chat can read anything beyond the open document, each file-writing tool asks before it runs, because text inside a file could try to steer the assistant.
 
 ## Speech cache
-Sentences are cached at `<data>/tts-cache/<docKey>/<sha256(engine+voice+text)>.wav`. Speed is applied at playback, so one render serves every speed. The Listen tab can render the whole document once and clear the cache per document or entirely.
+This one is user content you may want to keep, so it stays under `<data>`, has no automatic limit, and is cleared by hand. Sentences are cached at `<data>/tts-cache/<docKey>/<sha256(engine+voice+text)>.wav`. Speed is applied at playback, so one render serves every speed. The Listen tab can render the whole document once and clear the cache per document or entirely.

@@ -6,7 +6,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,7 +52,10 @@ pub async fn rag_index_file(app: AppHandle<Rt>, state: State<'_, AppState>, path
         return Err(AppError::msg("Only text files are read here."));
     }
     let key = super::pdf::pdf_fingerprint(path).await?;
-    let existing = state.indexes.lock().map_err(|_| AppError::msg("internal lock error"))?.get(&key).cloned();
+    let existing = {
+        let (app, key) = (app.clone(), key.clone());
+        tokio::task::spawn_blocking(move || app.state::<AppState>().cached_index(&key)).await?
+    };
     if let Some(ix) = existing {
         return Ok(FileIndexed { key, status: RagStatus { chunks: ix.chunks.len(), semantic: ix.vectors.is_some(), warning: None } });
     }
