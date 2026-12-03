@@ -92,7 +92,7 @@ Start with [`docs/GUIDE.md`](docs/GUIDE.md) for setup, shortcuts and usage.
 - [`docs/AI.md`](docs/AI.md): model sources, modes, document search, speech
 - [`docs/TOOLS.md`](docs/TOOLS.md): adding or changing agent tools
 - [`docs/DESIGN.md`](docs/DESIGN.md): design tokens and UI rules
-- [`docs/VERSIONING.md`](docs/VERSIONING.md): version rules (single source: `src-tauri/Cargo.toml`)
+- [`docs/VERSIONING.md`](docs/VERSIONING.md): version rules (single source: `src-tauri/tauri.conf.json`; every task bumps it)
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`CHANGELOG.md`](CHANGELOG.md)
 
 AI coding agents: read [`AGENTS.md`](AGENTS.md).

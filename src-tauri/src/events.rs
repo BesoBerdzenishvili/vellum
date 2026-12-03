@@ -20,4 +20,6 @@ pub mod names {
     pub const TTS_PROGRESS: &str = "tts://progress";
     pub const MODEL_PROGRESS: &str = "models://progress";
     pub const RAG_PROGRESS: &str = "rag://progress";
+    /// PDFs opened from the OS while the app was already running (payload: array of paths).
+    pub const OPEN_FILES: &str = "app://open-files";
 }

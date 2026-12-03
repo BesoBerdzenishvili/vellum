@@ -12,7 +12,8 @@ Vellum is a Tauri 2 desktop PDF app (Windows 11 first). React/TypeScript renders
 7. `CHANGELOG.md`, `docs/ROADMAP.md`
 
 ## Rules
-- **Version source of truth: `src-tauri/Cargo.toml` `[package].version`** (SemVer 2.0.0). Never edit the version in `package.json` or `tauri.conf.json` by hand; run `npm run version:bump -- <patch|minor|major|x.y.z>` or `npm run version:sync`. CI runs `npm run version:check`.
+- **Version source of truth: `src-tauri/tauri.conf.json` → `"version"`** (SemVer 2.0.0). `package.json`, `src-tauri/Cargo.toml` and the `vellum` entry in `Cargo.lock` are synced copies; never edit their versions by hand. Run `npm run version:sync` after a manual edit, or use `npm run version:bump -- <patch|minor|major|x.y.z>`. CI runs `npm run version:check`.
+- **After EVERY task, increase the version number in `src-tauri/tauri.conf.json`** (`npm run version:bump -- patch` for a fix, copy or style change; `minor` for a new feature; `major` for a breaking change, see `docs/VERSIONING.md`), then run `npm run version:sync`. Do this once per finished task, even for a small one, and name the new version in your final message. Do not skip it because the change looks minor.
 - Every user-visible change adds a line under `## [Unreleased]` in `CHANGELOG.md`.
 - Rust logic lives behind the `desktop` feature only at the edges. Keep pure logic testable with `cargo test --no-default-features`.
 - Colours and sizes come from `src/styles/tokens.css`. No hard-coded colours in components.

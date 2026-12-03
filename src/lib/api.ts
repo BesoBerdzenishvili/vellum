@@ -23,6 +23,8 @@ export interface FlattenPage { page: number; jpeg: string; view: [number, number
 
 export const api = {
   version: () => call<string>("app_version"),
+  /** PDFs the app was started with (double-click, "Open with", default app). Handing them over empties the list. */
+  takeLaunchFiles: () => call<string[]>("take_launch_files"),
 
   // models
   getSettings: () => call<Settings>("get_settings"),
@@ -104,4 +106,5 @@ export const EVENTS = {
   ttsProgress: "tts://progress",
   modelProgress: "models://progress",
   ragProgress: "rag://progress",
+  openFiles: "app://open-files",
 } as const;

@@ -16,6 +16,7 @@ React 19 + TS (webview)                       Rust (src-tauri)
 - **Rust:** reading bytes by range (`pdf_read_range`) so big files never load whole; writing PDFs; all model/process management; the agent loop; caches.
 
 ## Data flows
+- **Open from the OS:** the installer registers Vellum for `.pdf` (`bundle.fileAssociations` in tauri.conf.json), so "Open with" and the Windows default-app setting work. Explorer starts `vellum.exe "C:\\path\\file.pdf"`. `launch.rs` picks the existing `.pdf` arguments; `lib.rs::run` keeps them in `AppState.launch_files` and the webview takes them once with `take_launch_files` on start (a pull, so there is no race with the UI loading). If Vellum is already running, `tauri-plugin-single-instance` (registered first) forwards the new arguments to the running copy, which focuses its window and emits `app://open-files`; the webview opens the first file the same way as a dropped file (asks about unsaved changes). File associations are written by the installer, not by `tauri dev`.
 - **Open:** `pdf_stat` + `pdf_read_range` feed a pdf.js `PDFDataRangeTransport`. Document key = `pdf_fingerprint`.
 - **Text layer:** `PageView` mounts pdf.js's `TextLayer`. pdf.js's stylesheet defines `--total-scale-factor` and `--scale-round-*` only inside `.pdfViewer .page`, so `PageView` sets them on the text layer itself. Without them selection geometry is wrong (highlights miss line ends, drags select the whole page).
 - **Annotation editing:** `src/lib/transform.ts` holds the pure geometry for move, resize (8 handles), rotate and line-end drags; `OverlayLayer` only wires pointer events to it. `rotation` on a shape is degrees clockwise about its rect centre; Rust draws it with a `cm` matrix. Text boxes and notes open their editor on pointer *release* (pressing would move focus and close it) and a click outside only ends editing.
@@ -28,10 +29,10 @@ React 19 + TS (webview)                       Rust (src-tauri)
 - **Scans/redaction:** webview renders pages to JPEG; Rust rebuilds a new PDF (redaction flattens pages; OCR adds an invisible text layer).
 
 ## Features (Cargo)
-`desktop` (default): Tauri + dialog plugin. `check-commands`: mock runtime for CI type-checks. `--no-default-features` builds the pure logic for tests.
+`desktop` (default): Tauri + dialog and single-instance plugins. `check-commands`: mock runtime for CI type-checks. `--no-default-features` builds the pure logic for tests.
 
 ## Events
-`ai://delta|tool|ui|done`, `tts://progress`, `models://progress`, `rag://progress` (constants in `events.rs` and `lib/api.ts`).
+`ai://delta|tool|ui|done`, `tts://progress`, `models://progress`, `rag://progress`, `app://open-files` (constants in `events.rs` and `lib/api.ts`).
 
 ## Browser preview
 `src/lib/preview.ts` stands in for Rust when there is no Tauri shell, so `npm run dev` and screenshots work. Anything needing Rust rejects with a clear message.

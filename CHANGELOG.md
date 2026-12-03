@@ -23,6 +23,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - Text boxes: click a selected text box (or use Edit in the bar under it) to change its text. Picking a color, text size or line width in the toolbar changes the selected item too. A text size menu shows while the text tool is active or a text box is selected.
 - Clicking empty page space or the gray background deselects the current item.
 ### Changed
+- The version now lives in `src-tauri/tauri.conf.json` (it was `Cargo.toml`, which had fallen behind at 0.1.0). `package.json`, `Cargo.toml` and `Cargo.lock` follow it through `npm run version:sync`. Agents bump it after every task (`AGENTS.md`, `docs/VERSIONING.md`).
 - The Runtimes list no longer has a Piper line (`piper` in an existing settings file is ignored).
 - Chats are no longer lost when you close the app or open another document. A chat no longer follows the document in the viewer; it follows the files in its list. The old "New chat" confirmation is gone because nothing is thrown away any more.
 - Long chats send only the newest turns that fit the model's context; the saved chat keeps all of them.
@@ -30,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - Color picker: the "Add color slot" button is gone. "Pick a new color" adds the color as a new slot, and the panel now says so.
 - Text boxes and sticky notes are one-shot: after you finish typing, the Select tool comes back, and clicking outside a box only ends editing. Choose the tool again to add another.
 ### Fixed
+- Choosing Vellum as the default PDF app and then opening a PDF started the app with no file. The installer now registers Vellum for `.pdf`, and the file you opened is opened in the window. If Vellum is already running, the file opens there (the window comes to the front) instead of starting a second copy. Unsaved changes are asked about first. Reinstall once so Windows picks up the registration.
 - The app builds again: the Sanitize tool (Tools panel) was missing its code and stopped `npm run tauri dev` from compiling. Remove hidden data now works with all its checkboxes, and the report lists hidden layers it finds but cannot remove.
 - The text of an outline entry you were editing was white on white in the dark theme; the color-picker fields had the same flaw. Inputs now sit on the panel color.
 - Note text was the note's own yellow on a pale yellow box while you typed, so it could not be read. It is dark now.

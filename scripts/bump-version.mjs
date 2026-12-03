@@ -1,26 +1,27 @@
 #!/usr/bin/env node
 // Usage: npm run version:bump -- <patch|minor|major|X.Y.Z[-pre]>
-// Edits src-tauri/Cargo.toml (source of truth), then syncs everything else.
+// Edits src-tauri/tauri.conf.json (source of truth), then syncs everything else.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const cargoPath = join(root, "src-tauri", "Cargo.toml");
+const confPath = join(root, "src-tauri", "tauri.conf.json");
 const arg = process.argv[2];
 if (!arg) {
   console.error("Usage: version:bump <patch|minor|major|X.Y.Z[-pre]>");
   process.exit(1);
 }
 
-const cargo = readFileSync(cargoPath, "utf8");
-const m = cargo.match(/^version\s*=\s*"(\d+)\.(\d+)\.(\d+)([^"]*)"/m);
+const raw = readFileSync(confPath, "utf8");
+const conf = JSON.parse(raw);
+const m = String(conf.version).match(/^(\d+)\.(\d+)\.(\d+)(.*)$/);
 if (!m) {
-  console.error("Could not read current version from Cargo.toml");
+  console.error("Could not read current version from src-tauri/tauri.conf.json");
   process.exit(1);
 }
-let [maj, min, pat] = [Number(m[1]), Number(m[2]), Number(m[3])];
+const [maj, min, pat] = [Number(m[1]), Number(m[2]), Number(m[3])];
 let next;
 if (arg === "major") next = `${maj + 1}.0.0`;
 else if (arg === "minor") next = `${maj}.${min + 1}.0`;
@@ -31,8 +32,9 @@ else {
   process.exit(1);
 }
 
-writeFileSync(cargoPath, cargo.replace(/^version\s*=\s*"[^"]+"/m, `version = "${next}"`));
-console.log(`Cargo.toml: ${m[1]}.${m[2]}.${m[3]}${m[4]} → ${next}`);
+// Replace only the "version" value so the rest of the file's formatting stays as it is.
+writeFileSync(confPath, raw.replace(/("version"\s*:\s*")[^"]+(")/, `$1${next}$2`));
+console.log(`tauri.conf.json: ${conf.version} → ${next}`);
 const r = spawnSync(process.execPath, [join(root, "scripts", "sync-version.mjs")], { stdio: "inherit" });
-console.log("\nNext: add a CHANGELOG.md entry under this version, and commit Cargo.lock.");
+console.log("\nNext: add a CHANGELOG.md entry under this version.");
 process.exit(r.status ?? 0);
