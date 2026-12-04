@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { basename } from "../lib/bridge";
+import { basename, setFullscreen } from "../lib/bridge";
 import { recolor, resizeText } from "../lib/annot";
 import { usePenPalette } from "./palette";
 import { destToPage, openPdf, type PDFDocumentProxy } from "../lib/pdf";
@@ -103,6 +103,9 @@ interface AppStore {
   models: ModelsListing | null;
   runtime: RuntimeStatus | null;
   version: string;
+  /** The window fills the screen. */
+  fullscreen: boolean;
+  toggleFullscreen: (on?: boolean) => Promise<void>;
 
   toasts: Toast[];
 
@@ -239,6 +242,7 @@ export const useApp = create<AppStore>((set, get) => ({
   models: null,
   runtime: null,
   version: "",
+  fullscreen: false,
 
   toasts: [],
 
@@ -314,6 +318,11 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ doc: null, docIssue: null, pageSizes: [], annots: [], pages: [], outline: [], outlineBase: "[]", links: [], past: [], future: [], redactions: [], formValues: {}, selection: "" });
   },
 
+  async toggleFullscreen(on) {
+    const want = on ?? !get().fullscreen;
+    try { set({ fullscreen: await setFullscreen(want) }); }
+    catch (e) { get().notify(`Could not ${want ? "enter" : "leave"} full screen. ${e instanceof Error ? e.message : String(e)}`, "error"); }
+  },
   setScale: (scale, fit = "custom") => set({ scale: Math.min(6, Math.max(0.1, scale)), fit }),
   setPage: (currentPage) => set({ currentPage }),
   gotoPage: (page) => set({ goto: { page, nonce: Date.now() }, currentPage: page }),

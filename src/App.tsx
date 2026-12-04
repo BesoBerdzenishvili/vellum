@@ -54,6 +54,7 @@ export function App() {
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
       const mod = e.ctrlKey || e.metaKey;
       const fail = (err: unknown) => st.notify(err instanceof Error ? err.message : String(err), "error");
+      if (e.key === "F11") { e.preventDefault(); void st.toggleFullscreen(); return; }
       if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); openDialog().catch(fail); return; }
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (st.doc) saveDocument(e.shiftKey).catch(fail); return; }
       if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); st.setLeftTab("find"); return; }
@@ -68,7 +69,11 @@ export function App() {
         if (a) { e.preventDefault(); void confirmDelete(annotLabel(a), { undoable: true }).then((ok) => { if (ok) useApp.getState().removeAnnot(a.id); }); }
         return;
       }
-      if (e.key === "Escape") { st.setTool(st.pointerTool); return; }
+      if (e.key === "Escape") {
+        if (st.fullscreen) { void st.toggleFullscreen(false); return; }
+        st.setTool(st.pointerTool);
+        return;
+      }
       const tool = TOOL_KEYS[e.key.toLowerCase()];
       if (tool && st.doc) {
         if (tool === "signature" && !st.signature) return; // opened from the toolbar, which owns the dialog
@@ -77,10 +82,12 @@ export function App() {
       }
     };
     window.addEventListener("keydown", onKey);
+    const onFs = () => { if (!isTauri) useApp.setState({ fullscreen: !!document.fullscreenElement }); };
+    document.addEventListener("fullscreenchange", onFs);
     const beforeUnload = (e: BeforeUnloadEvent) => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } };
     // In the desktop app the window-close question above does this job. A plain browser tab gets the browser's own warning.
     if (!isTauri) window.addEventListener("beforeunload", beforeUnload);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("beforeunload", beforeUnload); };
+    return () => { window.removeEventListener("keydown", onKey); document.removeEventListener("fullscreenchange", onFs); window.removeEventListener("beforeunload", beforeUnload); };
   }, []);
 
   return (
