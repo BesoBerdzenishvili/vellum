@@ -104,18 +104,56 @@ export function Viewer() {
     if (goto && scroller.current) scroller.current.scrollTo({ top: Math.max(0, offsets[goto.page - 1] - 12) });
   }, [goto, offsets]);
 
-  // Ctrl + wheel zooms (non-passive so the browser's own page zoom does not fire).
+  // Ctrl + wheel and a two-finger pinch on a touchpad zoom. Browsers report a pinch as a Ctrl + wheel event with
+  // many small deltas, so the zoom follows the size of each delta: a pinch is smooth and a mouse wheel notch
+  // (a delta of about 100) is about one 20% step. Non-passive so the browser's own page zoom does not fire.
   useEffect(() => {
     const el = scroller.current!;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      const s = useApp.getState().scale;
-      setScale(s * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      const d = Math.max(-100, Math.min(100, e.deltaY * unit));
+      setScale(useApp.getState().scale * Math.exp(-d * 0.0018));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [setScale]);
+
+  // Safari-style pinch (WebKit sends gesture events instead of Ctrl + wheel).
+  useEffect(() => {
+    const el = scroller.current!;
+    let base = 1;
+    const start = (e: Event) => { e.preventDefault(); base = useApp.getState().scale; };
+    const change = (e: Event) => { e.preventDefault(); setScale(base * ((e as unknown as { scale: number }).scale || 1)); };
+    el.addEventListener("gesturestart", start);
+    el.addEventListener("gesturechange", change);
+    return () => { el.removeEventListener("gesturestart", start); el.removeEventListener("gesturechange", change); };
+  }, [setScale]);
+
+  // Arrow keys, Page Up / Page Down, Home and End scroll the document wherever focus is on the page.
+  // They are left alone while typing, in the side panels and menus, and on controls that use the arrows themselves.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const el = scroller.current;
+      if (!el || !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(e.key)) return;
+      const t = e.target as Element | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable='true'], [role='slider'], [role='menu'], [role='listbox'], [role='tablist'], [role='tree'], [role='dialog'], .side, .popover, .ctx-menu")) return;
+      e.preventDefault();
+      const line = 56, pageStep = el.clientHeight * 0.9;
+      switch (e.key) {
+        case "ArrowDown": el.scrollTop += line; break;
+        case "ArrowUp": el.scrollTop -= line; break;
+        case "PageDown": el.scrollTop += pageStep; break;
+        case "PageUp": el.scrollTop -= pageStep; break;
+        case "Home": el.scrollTop = 0; break;
+        case "End": el.scrollTop = el.scrollHeight; break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Hand tool: drag the pages. Window listeners (not pointer capture) so clicks on links still reach the page.
   const [panning, setPanning] = useState(false);

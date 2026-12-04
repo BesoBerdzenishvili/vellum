@@ -2,6 +2,16 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer 2.0.0](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Full screen: a toolbar button and **F11**; **Esc** leaves it. In the desktop app this uses the window (new permissions `allow-set-fullscreen` and `allow-is-fullscreen`).
+- Page and scroll keys: **Up** and **Down** scroll the document, with **Page Up**, **Page Down**, **Home** and **End**. They work wherever focus is on the page or toolbar, and stay out of the way while you type or use a panel.
+- Right-click a highlight (or underline, or strikethrough) to open a menu with **Remove highlight**. Undo brings it back.
+- The page number in the footer is now a box: type a number and press Enter to go there (it is clamped to the first and last page); Up and Down change page; Esc cancels.
+
+### Changed
+- Two-finger pinch on a touchpad zooms smoothly: the zoom follows how far you pinch instead of jumping by a fixed step per event. Ctrl + mouse wheel still zooms about 20% per notch.
+- The footer is now three parts: marks and progress on the left, the page box in the middle, the version on the right.
+- The footer version already comes from `src-tauri/tauri.conf.json` through the `app_version` command, so it follows every version bump with nothing else to update.
 ### Fixed
 - Scanned PDFs (and any PDF with JPEG 2000, JBIG2 or ICC-profile images) showed white pages after the first few. Vellum did not give pdf.js its WASM decoders, so those images were dropped with only a console warning. The decoders are now copied with the other pdf.js files and used.
 - A page whose bytes could not be read stayed white forever. It now shows what happened with **Try again**, and the other pages keep working.

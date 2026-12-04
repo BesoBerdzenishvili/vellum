@@ -53,6 +53,9 @@ Frontend: get_document_info, get_page_text, find_text, go_to_page, highlight_mat
 | Clear search-index cache, clear speech cache | Hard no 2. They are only rebuilt on demand, and the assistant has no reason to clear them. |
 | Zoom, theme, panel and page-layout controls, colour pickers, drag-to-reorder pages | Hard no 3. (`go_to_page`, `rotate_pages` etc. cover the intent in words.) |
 | Open link (`open_url`) | Hard no 4. The UI opens links; the model cannot. |
+| Full screen (F11), arrow-key scrolling, pinch to zoom | Hard no 3. Window and viewing controls, not an action on the document. |
+| Page box in the footer | Hard no 3. `go_to_page` already covers jumping to a page in words. |
+| Remove a highlight (right-click menu) | Needs a pointer position on the page (fit 2), and Undo already covers it. The assistant adds highlights with `highlight_matches` and does not take them back. |
 | Signature placement | Needs a drawn image and a pointer position (fit 2). |
 
 ## Reading files in a chat

@@ -133,6 +133,7 @@ export function Toolbar() {
         <button className="icon-btn" title="Zoom in (+)" disabled={!has} onClick={() => s.setScale(s.scale * 1.15)}><Icon name="zoomIn" /></button>
         <button className={`icon-btn${s.fit === "width" ? " on" : ""}`} title="Fit width" disabled={!has} onClick={() => s.setScale(s.scale, "width")}><Icon name="fitWidth" /></button>
         <button className={`icon-btn${s.fit === "page" ? " on" : ""}`} title="Fit page" disabled={!has} onClick={() => s.setScale(s.scale, "page")}><Icon name="fitPage" /></button>
+        <button className={`icon-btn${s.fullscreen ? " on" : ""}`} title={s.fullscreen ? "Exit full screen (F11 or Esc)" : "Full screen (F11)"} aria-pressed={s.fullscreen} onClick={() => void s.toggleFullscreen()}><Icon name={s.fullscreen ? "exitFullscreen" : "fullscreen"} /></button>
       </div>
 
       <ModeSwitch />

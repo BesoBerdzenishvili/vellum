@@ -108,3 +108,23 @@ export async function openExternal(url: string): Promise<void> {
   if (!isTauri) { window.open(url, "_blank", "noopener,noreferrer"); return; }
   await call<void>("open_url", { url });
 }
+
+/** Whether the window fills the screen. */
+export async function isFullscreen(): Promise<boolean> {
+  if (!isTauri) return !!document.fullscreenElement;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  return getCurrentWindow().isFullscreen();
+}
+
+/** Fills the screen, or goes back to a normal window. Returns the new state. */
+export async function setFullscreen(on: boolean): Promise<boolean> {
+  if (!isTauri) {
+    if (on) await document.documentElement.requestFullscreen();
+    else if (document.fullscreenElement) await document.exitFullscreen();
+    return !!document.fullscreenElement;
+  }
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const win = getCurrentWindow();
+  await win.setFullscreen(on);
+  return win.isFullscreen();
+}

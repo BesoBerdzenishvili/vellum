@@ -1,5 +1,6 @@
 import type { PageViewport } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { annotLabel, confirmDelete } from "../../lib/guard";
 import {
   css, rectFromViewport, registerViewport, simplify, textHeight, textSpec, toBox, toPdf, toView, unregisterViewport, wrapText,
@@ -188,6 +189,26 @@ export function OverlayLayer({ pageNumber, source, viewport }: { pageNumber: num
     else if (a.kind === "image" && a.text) openEditor({ kind: "text", x: f.box.x, y: f.box.y, w: f.box.w, h: f.box.h, id: a.id, value: a.text.value, fontSize: a.text.fontSize, color: a.text.color });
   };
 
+  // ------------------------------------------------------------ right-click a highlight to remove it
+  const [ctx, setCtx] = useState<{ x: number; y: number; id: string; style: "highlight" | "underline" | "strikeout" } | null>(null);
+  useEffect(() => {
+    const host = svgRef.current?.parentElement;
+    if (!host) return;
+    const onMenu = (e: MouseEvent) => {
+      const r = svgRef.current!.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      // The one on top (added last) wins where marks overlap.
+      const hit = useApp.getState().annots.filter((a) => a.page === pageNumber && a.kind === "markup").reverse().find((a) =>
+        a.kind === "markup" && a.rects.some((rc) => { const b = toBox(viewport, rc); return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; }));
+      if (!hit || hit.kind !== "markup") return; // anywhere else the normal menu stays
+      e.preventDefault();
+      hideTip();
+      setCtx({ x: e.clientX, y: e.clientY, id: hit.id, style: hit.style });
+    };
+    host.addEventListener("contextmenu", onMenu);
+    return () => host.removeEventListener("contextmenu", onMenu);
+  }, [pageNumber, viewport]);
+
   // ------------------------------------------------------------ note tooltip
   const [tip, setTip] = useState<{ x: number; y: number; text: string; cut: boolean } | null>(null);
   const tipTimer = useRef<number | undefined>(undefined);
@@ -306,6 +327,12 @@ export function OverlayLayer({ pageNumber, source, viewport }: { pageNumber: num
           onDelete={() => { const id = pickedNow.id; void confirmDelete(annotLabel(pickedNow), { undoable: true }).then((ok) => { if (ok) removeAnnot(id); }); }} />
       )}
 
+      {ctx && createPortal(
+        <MarkupMenu x={ctx.x} y={ctx.y} label={ctx.style === "highlight" ? "Remove highlight" : ctx.style === "underline" ? "Remove underline" : "Remove strikethrough"}
+          onClose={() => setCtx(null)} onRemove={() => { removeAnnot(ctx.id); setCtx(null); }} />,
+        document.body,
+      )}
+
       {tip && !drag && !editor && (
         <div className="note-tip" role="tooltip" style={{ left: Math.max(4, Math.min(tip.x + 26, viewport.width - 270)), top: Math.max(4, Math.min(tip.y, viewport.height - 40)) }}>
           {tip.text || <em>Empty note</em>}
@@ -330,6 +357,37 @@ export function OverlayLayer({ pageNumber, source, viewport }: { pageNumber: num
         />
       )}
     </>
+  );
+}
+
+/** The small menu that opens on right-click over a highlight (or underline, strikethrough). Undo brings it back. */
+function MarkupMenu({ x, y, label, onClose, onRemove }: { x: number; y: number; label: string; onClose: () => void; onRemove: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setPos({ left: Math.max(4, Math.min(x, window.innerWidth - el.offsetWidth - 4)), top: Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 4)) });
+    el.querySelector("button")?.focus();
+    const down = (e: PointerEvent) => { if (!el.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } };
+    const away = () => onClose();
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", away);
+    window.addEventListener("resize", away);
+    window.addEventListener("wheel", away, { passive: true });
+    window.addEventListener("contextmenu", away, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true); window.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", away); window.removeEventListener("resize", away);
+      window.removeEventListener("wheel", away); window.removeEventListener("contextmenu", away, true);
+    };
+  }, [x, y, onClose]);
+  return (
+    <div ref={ref} className="ctx-menu" role="menu" style={pos} onContextMenu={(e) => e.preventDefault()}>
+      <button role="menuitem" className="danger" onClick={onRemove}>{label}</button>
+    </div>
   );
 }
 

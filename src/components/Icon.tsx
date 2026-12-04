@@ -26,6 +26,8 @@ const P: Record<string, string> = {
   zoomOut: "M10 4a6 6 0 104 10.5l5.5 5.5 M7.5 10h5",
   fitWidth: "M3 5v14 M21 5v14 M7 12h10 M7 12l3-3 M7 12l3 3 M17 12l-3-3 M17 12l-3 3",
   fitPage: "M7 3h10v18H7z",
+  fullscreen: "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
+  exitFullscreen: "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5",
   sidebar: "M3 4h18v16H3z M9 4v16",
   panel: "M3 4h18v16H3z M15 4v16",
   sun: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2",
