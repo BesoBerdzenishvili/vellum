@@ -4,32 +4,24 @@ import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { api } from "./api";
+import { PdfError, shortDocId } from "./pdfErrors";
+import { PDF_ASSET_PARAMS, openWithReader, type PdfJsLib } from "./pdfLoad";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export type { PDFDocumentProxy, PDFPageProxy };
 export { pdfjs };
 
-const FIRST_CHUNK = 256 * 1024;
-
 export async function openPdf(path: string): Promise<{ doc: PDFDocumentProxy; size: number }> {
-  const { size } = await api.pdfStat(path);
-  const first = new Uint8Array(await api.pdfReadRange(path, 0, Math.min(FIRST_CHUNK, size)));
-  const transport = new pdfjs.PDFDataRangeTransport(size, first);
-  transport.requestDataRange = (begin: number, end: number) => {
-    api
-      .pdfReadRange(path, begin, end - begin)
-      .then((buf) => transport.onDataRange(begin, new Uint8Array(buf)))
-      .catch((e) => console.error("range read failed", e));
-  };
-  const task = pdfjs.getDocument({
-    range: transport,
-    cMapUrl: "/pdfjs/cmaps/",
-    cMapPacked: true,
-    standardFontDataUrl: "/pdfjs/standard_fonts/",
-    iccUrl: "/pdfjs/iccs/",
+  const docId = shortDocId(path);
+  let size: number;
+  try { ({ size } = await api.pdfStat(path)); }
+  catch (cause) { throw new PdfError("load", { docId, operation: "read file size" }, cause); }
+  const { doc } = await openWithReader(pdfjs as unknown as PdfJsLib, {
+    size, docId,
+    read: (start, length) => api.pdfReadRange(path, start, length),
+    params: PDF_ASSET_PARAMS,
   });
-  const doc = await task.promise;
   return { doc, size };
 }
 

@@ -2,6 +2,9 @@ import { memo, useEffect, useRef, useState } from "react";
 import { viewportRect } from "../../lib/annot";
 import { openExternal } from "../../lib/bridge";
 import { destToPage, pdfjs, type PDFDocumentProxy, type PDFPageProxy } from "../../lib/pdf";
+import type { PdfError } from "../../lib/pdfErrors";
+import { failure, loadPage, sourceOf } from "../../lib/pdfLoad";
+import { renderPage } from "../../lib/pageRender";
 import { useApp } from "../../store/app";
 import { OverlayLayer } from "./OverlayLayer";
 import { FormLayer } from "./FormLayer";
@@ -42,16 +45,34 @@ export const PageView = memo(function PageView({ doc, pageNumber, source, turn, 
   const [rendered, setRendered] = useState(false);
   const [links, setLinks] = useState<PageLink[]>([]);
   const [overLink, setOverLink] = useState(false);
+  // What went wrong, by stage. `pageErr` (load or canvas) replaces the page with a placeholder; the others only warn.
+  const [pageErr, setPageErr] = useState<PdfError | null>(null);
+  const [textErr, setTextErr] = useState<PdfError | null>(null);
+  const [annotErr, setAnnotErr] = useState<PdfError | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const down = useRef<[number, number] | null>(null);
   const w = Math.floor(size[0] * scale);
   const h = Math.floor(size[1] * scale);
+  const src = sourceOf(doc);
+  const docId = src?.docId;
 
   useEffect(() => {
     if (!active) return;
+    setPageErr(null);
+    const load = loadPage(doc, source);
     let alive = true;
-    doc.getPage(source).then((p) => alive && setPage(p)).catch(() => {});
-    return () => { alive = false; };
-  }, [doc, source, active]);
+    load.promise.then((p) => alive && setPage(p)).catch((e) => {
+      if (!alive) return;
+      const err = failure("page", { docId, page: source, operation: "load page" }, e, doc);
+      if (err) setPageErr(err);
+    });
+    return () => { alive = false; load.cancel(); };
+  }, [doc, source, active, attempt, docId]);
+
+  // A range that failed and was read again lets stuck pages try once more by themselves.
+  const errRef = useRef<PdfError | null>(null);
+  errRef.current = pageErr;
+  useEffect(() => src?.onRecovered(() => { if (errRef.current?.kind === "range") setAttempt((n) => n + 1); }), [src]);
 
   /** The view of the page: its own rotation plus the turn you gave it. */
   const view = (p: PDFPageProxy) => p.getViewport({ scale, rotation: (((p.rotate + turn) % 360) + 360) % 360 });
@@ -60,47 +81,42 @@ export const PageView = memo(function PageView({ doc, pageNumber, source, turn, 
     const canvas = canvasRef.current;
     const textDiv = textRef.current;
     if (!active || !page || !canvas || !textDiv) return;
-    const viewport = view(page);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    canvas.width = Math.floor(viewport.width * dpr);
-    canvas.height = Math.floor(viewport.height * dpr);
-    canvas.style.width = `${Math.floor(viewport.width)}px`;
-    canvas.style.height = `${Math.floor(viewport.height)}px`;
-    const ctx = canvas.getContext("2d", { alpha: false })!;
-    const task = page.render({ canvas, canvasContext: ctx, viewport, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined, annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS });
-    let cancelled = false;
-    let textLayer: InstanceType<typeof pdfjs.TextLayer> | null = null;
-    task.promise
-      .then(async () => {
-        if (cancelled) return;
-        setRendered(true);
-        textDiv.replaceChildren();
-        const content = await page.getTextContent();
-        if (cancelled) return;
-        textLayer = new pdfjs.TextLayer({ textContentSource: content, container: textDiv, viewport });
-        await textLayer.render();
-      })
-      .catch((e: unknown) => {
-        if ((e as { name?: string })?.name !== "RenderingCancelledException") console.error(e);
-      });
-    return () => {
-      cancelled = true;
-      task.cancel();
-      textLayer?.cancel();
-    };
-  }, [page, scale, turn, active]);
+    setTextErr(null);
+    const job = renderPage({
+      page, viewport: view(page), canvas, textContainer: textDiv, lib: pdfjs as never,
+      dpr: Math.min(window.devicePixelRatio || 1, 2.5), docId, pageNo: source, source: src,
+      onCanvasDone: () => { setRendered(true); setPageErr(null); },
+      onTextError: setTextErr,
+    });
+    job.done.catch((e: PdfError) => { setRendered(false); setPageErr(e); });
+    return () => job.cancel();
+  }, [page, scale, turn, active, attempt, docId, source]);
 
   // Links on the page. They are hit-tested on click instead of being drawn as elements,
   // so they never sit between the pointer and the text you want to select.
   useEffect(() => {
     if (!page) { setLinks([]); return; }
     let alive = true;
+    setAnnotErr(null);
     page.getAnnotations({ intent: "display" }).then((list: PdfAnnotation[]) => {
       if (!alive) return;
       setLinks(list.filter((a) => a.subtype === "Link" && a.rect && (a.dest || a.url || a.unsafeUrl)).map((a) => ({ rect: a.rect, dest: a.dest, url: a.url ?? a.unsafeUrl })));
-    }).catch(() => {});
+    }).catch((e) => {
+      if (!alive) return;
+      setLinks([]);
+      setAnnotErr(failure("annotation", { docId, page: source, operation: "read links and annotations" }, e, doc));
+    });
     return () => { alive = false; };
-  }, [page]);
+  }, [page, attempt, docId, source, doc]);
+
+  /** Try again: read missing bytes again when that was the problem, then load and draw the page once more. */
+  const retry = async () => {
+    if (pageErr?.kind === "range" || src?.failures().length) await src?.retry();
+    if (pageErr?.kind === "render") page?.cleanup();
+    setPageErr(null); setTextErr(null); setAnnotErr(null);
+    setPage(null);
+    setAttempt((n) => n + 1);
+  };
 
   const added = useApp((s) => s.links);
   const linkAt = (e: React.MouseEvent): PageLink | null => {
@@ -141,6 +157,7 @@ export const PageView = memo(function PageView({ doc, pageNumber, source, turn, 
     if (canvas) { canvas.width = 0; canvas.height = 0; }
     textRef.current?.replaceChildren();
     setRendered(false);
+    setPageErr(null); setTextErr(null); setAnnotErr(null);
     setPage((p) => { p?.cleanup(); return null; });
   }, [active]);
 
@@ -157,7 +174,22 @@ export const PageView = memo(function PageView({ doc, pageNumber, source, turn, 
           <OverlayLayer pageNumber={pageNumber} source={source} viewport={viewport} />
         </>
       )}
-      {!rendered && active && <div className="page-loading" aria-hidden="true" />}
+      {!rendered && active && !pageErr && <div className="page-loading" role="status" aria-label={`Loading page ${pageNumber}`} />}
+      {pageErr && (
+        <div className="page-error" role="alert">
+          <strong>Page {pageNumber}</strong>
+          <p>{pageErr.title}</p>
+          <p className="muted small">{pageErr.kind === "range" ? "Vellum could not read this part of the file." : "Other pages are not affected."}</p>
+          {pageErr.retryable && <button className="btn" onClick={retry}>Try again</button>}
+          {import.meta.env.DEV && <details><summary>Details</summary><pre>{`${pageErr.kind}: ${pageErr.operation}\n${pageErr.detail}`}</pre></details>}
+        </div>
+      )}
+      {!pageErr && (textErr || annotErr) && (
+        <div className="page-warn" role="status">
+          <span>{(textErr ?? annotErr)!.title}</span>
+          <button className="btn-text" onClick={retry}>Try again</button>
+        </div>
+      )}
       <i className="reg tl" /><i className="reg tr" /><i className="reg bl" /><i className="reg br" />
     </div>
   );

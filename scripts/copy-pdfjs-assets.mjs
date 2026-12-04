@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copies pdf.js runtime assets (CJK cMaps, standard fonts, ICC profiles) into public/pdfjs so the packaged
+// Copies pdf.js runtime assets (CJK cMaps, standard fonts, ICC profiles, WASM decoders for JPEG 2000 / JBIG2 / ICC) into public/pdfjs so the packaged
 // app renders every document offline. Runs automatically before `dev` and `build`.
 import { cpSync, mkdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -13,5 +13,5 @@ if (!existsSync(src)) {
   process.exit(1);
 }
 mkdirSync(dest, { recursive: true });
-for (const dir of ["cmaps", "standard_fonts", "iccs"]) cpSync(join(src, dir), join(dest, dir), { recursive: true });
+for (const dir of ["cmaps", "standard_fonts", "iccs", "wasm"]) cpSync(join(src, dir), join(dest, dir), { recursive: true });
 console.log("pdf.js assets copied to public/pdfjs");
