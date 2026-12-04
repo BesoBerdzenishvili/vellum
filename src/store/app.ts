@@ -4,6 +4,8 @@ import { basename } from "../lib/bridge";
 import { recolor, resizeText } from "../lib/annot";
 import { usePenPalette } from "./palette";
 import { destToPage, openPdf, type PDFDocumentProxy } from "../lib/pdf";
+import { PdfError, reportPdfError } from "../lib/pdfErrors";
+import { failure, loadPage, sourceOf as pdfSourceOf } from "../lib/pdfLoad";
 import { fromPdfOutline, outlineSig, type OutlineNode, type TocLink } from "../lib/outline";
 import {
   deletePageAt, duplicatePageAt, firstVirtual, followPage, identityPages, movePageTo, pagesEdited, remapItems, rotatePageAt, sourceOf, toOps, type VPage,
@@ -52,6 +54,11 @@ interface Toast {
 interface AppStore {
   doc: DocState | null;
   loading: boolean;
+  /** Why the last open failed, with the file to try again. Only set while no document is open. */
+  openError: { path: string; message: string } | null;
+  /** Part of the open file could not be read. The viewer offers Try again. */
+  docIssue: string | null;
+  retryDocIssue: () => Promise<void>;
   /** Page sizes at scale 1 with rotation applied: [width, height]. */
   pageSizes: [number, number][];
   scale: number;
@@ -194,6 +201,8 @@ function remapLinks(before: VPage[], after: VPage[], links: TocLink[], copies: R
 export const useApp = create<AppStore>((set, get) => ({
   doc: null,
   loading: false,
+  openError: null,
+  docIssue: null,
   pageSizes: [],
   scale: 1,
   fit: "width",
@@ -239,7 +248,7 @@ export const useApp = create<AppStore>((set, get) => ({
       const { guardUnsaved } = await import("../lib/guard");
       if (!(await guardUnsaved("open"))) return;
     }
-    set({ loading: true });
+    set({ loading: true, openError: null });
     try {
       const prev = get().doc;
       const { doc: proxy, size } = await openPdf(path);
@@ -252,35 +261,57 @@ export const useApp = create<AppStore>((set, get) => ({
         currentPage: 1,
         annots: [], pages: identityPages(proxy.numPages), outline: [], outlineBase: "[]", links: [],
         past: [], future: [], selectedId: null, redactions: [], formValues: {}, selection: "",
-        fit: "width",
+        fit: "width", docIssue: null,
       });
+      const source = pdfSourceOf(proxy);
+      source?.onFailure((e) => { if (get().doc?.proxy === proxy) set({ docIssue: e.title }); });
+      source?.onRecovered(() => { if (get().doc?.proxy === proxy) set({ docIssue: null }); });
       // The file's own bookmarks become the outline you can edit.
       proxy.getOutline().then(async (o) => {
         const tree = await fromPdfOutline(o as never, (d) => destToPage(proxy, d));
         if (get().doc?.proxy === proxy) set({ outline: tree, outlineBase: outlineSig(tree) });
-      }).catch(() => {});
+      }).catch((e) => {
+        // Bookmarks are optional: the document stays usable without them, but the failure is recorded.
+        failure("load", { docId: source?.docId, operation: "read bookmarks" }, e, proxy);
+      });
       // Page sizes in the background; the viewer lays out with the first page's size until they arrive.
+      // A page that fails keeps the size of the page before it, so one bad page does not stop the rest.
       (async () => {
         const sizes: [number, number][] = [];
         for (let i = 1; i <= proxy.numPages; i++) {
-          const p = await proxy.getPage(i);
-          const v = p.getViewport({ scale: 1 });
-          sizes.push([v.width, v.height]);
+          if (get().doc?.proxy !== proxy) return;
+          try {
+            const p = await loadPage(proxy, i).promise;
+            const v = p.getViewport({ scale: 1 });
+            sizes.push([v.width, v.height]);
+          } catch (e) {
+            failure("page", { docId: source?.docId, page: i, operation: "read page size" }, e, proxy);
+            sizes.push(sizes[sizes.length - 1] ?? [612, 792]);
+          }
           if (i % 40 === 0 || i === proxy.numPages) set((s) => (s.doc?.proxy === proxy ? { pageSizes: [...sizes] } : s));
         }
-      })().catch(() => {});
+      })();
     } catch (e) {
-      get().notify(`Could not open ${basename(path)}: ${e instanceof Error ? e.message : String(e)}`, "error");
+      const message = e instanceof PdfError ? e.message : e instanceof Error ? e.message : String(e);
+      if (e instanceof PdfError) reportPdfError(e);
+      if (get().doc) get().notify(`Could not open ${basename(path)}: ${message}`, "error");
+      else set({ openError: { path, message: `Could not open ${basename(path)}. ${message}` } });
     } finally {
       set({ loading: false });
     }
+  },
+
+  async retryDocIssue() {
+    const d = get().doc;
+    const ok = await pdfSourceOf(d?.proxy)?.retry();
+    if (ok) set({ docIssue: null });
   },
 
   close() {
     const d = get().doc;
     void d?.proxy.loadingTask.destroy();
     if (d) api.ragDrop(d.key).catch(() => {});
-    set({ doc: null, pageSizes: [], annots: [], pages: [], outline: [], outlineBase: "[]", links: [], past: [], future: [], redactions: [], formValues: {}, selection: "" });
+    set({ doc: null, docIssue: null, pageSizes: [], annots: [], pages: [], outline: [], outlineBase: "[]", links: [], past: [], future: [], redactions: [], formValues: {}, selection: "" });
   },
 
   setScale: (scale, fit = "custom") => set({ scale: Math.min(6, Math.max(0.1, scale)), fit }),

@@ -49,6 +49,7 @@ Frontend: get_document_info, get_page_text, find_text, go_to_page, highlight_mat
 | Save / Save a copy (Ctrl+S) | Overwrites the original; hard no 2. The assistant writes new files through its tools instead. |
 | Model sources, active model, runtime paths | Hard no 1. |
 | Delete chat, delete all chats, auto-delete setting | Hard no 2 and 1. |
+| PDF load and render errors, Try again, diagnostics | Viewer plumbing for what the person sees on screen, not an action on the document. The assistant reads through its own tools. |
 | Clear search-index cache, clear speech cache | Hard no 2. They are only rebuilt on demand, and the assistant has no reason to clear them. |
 | Zoom, theme, panel and page-layout controls, colour pickers, drag-to-reorder pages | Hard no 3. (`go_to_page`, `rotate_pages` etc. cover the intent in words.) |
 | Open link (`open_url`) | Hard no 4. The UI opens links; the model cannot. |

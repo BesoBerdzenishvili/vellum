@@ -1,6 +1,6 @@
 [package]
 name = "vellum"
-version = "0.3.0"
+version = "0.3.1"
 description = "A modern local PDF reader and AI workspace"
 authors = ["Vellum Contributors"]
 edition = "2021"

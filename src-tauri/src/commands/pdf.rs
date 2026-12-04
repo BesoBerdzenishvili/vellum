@@ -39,17 +39,13 @@ pub async fn pdf_stat(path: String) -> AppResult<FileStat> {
 }
 
 /// Read a slice of a file. pdf.js uses this as a range transport, so huge PDFs open without loading everything.
+/// The answer has exactly `length` bytes, or this fails with a message (see `pdf::range`).
 #[tauri::command]
 pub async fn pdf_read_range(path: String, start: u64, length: u64) -> AppResult<Response> {
     let bytes = tokio::task::spawn_blocking(move || -> AppResult<Vec<u8>> {
         let mut f = std::fs::File::open(&path)?;
         let size = f.metadata()?.len();
-        let start = start.min(size);
-        let len = length.min(size - start).min(64 * 1024 * 1024) as usize;
-        f.seek(SeekFrom::Start(start))?;
-        let mut buf = vec![0u8; len];
-        f.read_exact(&mut buf)?;
-        Ok(buf)
+        pdf::range::read_range_checked(&mut f, size, start, length)
     })
     .await??;
     Ok(Response::new(bytes))

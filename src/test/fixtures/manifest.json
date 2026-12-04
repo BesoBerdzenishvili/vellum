@@ -1,0 +1,9 @@
+[
+  { "file": "ordinary.pdf", "pages": 1, "text": "Ordinary fixture page one", "features": ["text"] },
+  { "file": "multipage.pdf", "pages": 12, "text": "Multipage fixture page 12", "features": ["text"] },
+  { "file": "hires-image.pdf", "pages": 1, "text": "Hi-res image fixture", "features": ["image"], "painted": true },
+  { "file": "scanned-jpx.pdf", "pages": 3, "text": "Scanned fixture page 3", "features": ["scan", "jpx"], "painted": true },
+  { "file": "complex-text.pdf", "pages": 1, "text": "Column 2 line 40", "features": ["text", "layout"] },
+  { "file": "forms-links.pdf", "pages": 2, "text": "Second page", "features": ["forms", "links"], "links": 2, "widgets": 2 },
+  { "file": "bookmarks-tagged.pdf", "pages": 3, "text": "Chapter 3", "features": ["outline", "tagged"], "outline": 3 }
+]

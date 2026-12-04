@@ -2,6 +2,18 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer 2.0.0](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Scanned PDFs (and any PDF with JPEG 2000, JBIG2 or ICC-profile images) showed white pages after the first few. Vellum did not give pdf.js its WASM decoders, so those images were dropped with only a console warning. The decoders are now copied with the other pdf.js files and used.
+- A page whose bytes could not be read stayed white forever. It now shows what happened with **Try again**, and the other pages keep working.
+- Reading part of a file never returns less than was asked for. `pdf_read_range` returns exactly those bytes or says why not, instead of silently cutting the request to fit.
+
+### Changed
+- PDF errors are now consistent: opening, reading the file, loading a page, drawing it, its text layer, and links/forms each say what failed. A file that fails to open shows the reason and **Try again** on the start screen. If part of an open file cannot be read, a banner offers **Try again**. Problems with text selection or links on a page show a small notice. Detail with file paths removed is kept for developers.
+- The page-size and bookmark readers no longer hide errors; one bad page no longer stops the rest from getting their size.
+
+### Tests
+- A PDF compatibility suite: seven small sample files, a generated 4 MB file that needs many byte-range requests, failed and recovered reads, render failures, scroll virtualization, and Rust tests for byte ranges. See `docs/PDF-TESTING.md`.
+
 ### Added
 - Saved search indexes: what the assistant reads from a file (and its embeddings, when an embedding model is active) is now saved in the app's cache folder, so the same file is not read and embedded again in another chat or after a restart. An index not used for 30 days is deleted; if the cache passes 1.5 GB, the least recently used ones are deleted first. This runs at start-up and after each save. Embeddings are only reused by the model that made them.
 - Tools → **Search index cache** shows how many indexes are saved and how big they are, with a **Clear cache** button (it asks first). The indexes are made again when a file is next read.

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { mergeLines, rectFromViewport, viewportOf, type Box } from "../../lib/annot";
+import { failure, sourceOf } from "../../lib/pdfLoad";
 import { rotatedSize } from "../../lib/pages";
 import type { Rect } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useHighlightPalette } from "../../store/palette";
+import { pageIndexAt, visibleRange } from "../../lib/virtualize";
 import { PageView } from "./PageView";
 import { PageRuler } from "./PageRuler";
 
@@ -21,6 +23,8 @@ export function Viewer() {
   const tool = useApp((s) => s.tool);
   const setScale = useApp((s) => s.setScale);
   const setPage = useApp((s) => s.setPage);
+  const docIssue = useApp((s) => s.docIssue);
+  const retryDocIssue = useApp((s) => s.retryDocIssue);
   const scroller = useRef<HTMLDivElement>(null);
   const [first, setFirst] = useState<[number, number]>(DEFAULT_SIZE);
   const [box, setBox] = useState({ w: 800, h: 600 });
@@ -32,6 +36,9 @@ export function Viewer() {
     doc.proxy.getPage(1).then((p) => {
       const v = p.getViewport({ scale: 1 });
       if (alive) setFirst([v.width, v.height]);
+    }).catch((e) => {
+      // Page 1 sets the layout size. If it fails the default size is used, and page 1 shows its own error.
+      if (alive) failure("page", { docId: sourceOf(doc.proxy)?.docId, page: 1, operation: "read first page size" }, e, doc.proxy);
     });
     return () => { alive = false; };
   }, [doc.proxy]);
@@ -62,21 +69,16 @@ export function Viewer() {
   }, [sizes, scale]);
   const total = offsets[offsets.length - 1];
 
-  const indexAt = useCallback((y: number) => {
-    let lo = 0, hi = offsets.length - 2;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (offsets[mid] <= y) lo = mid; else hi = mid - 1; }
-    return lo;
-  }, [offsets]);
+  const indexAt = useCallback((y: number) => pageIndexAt(offsets, y), [offsets]);
 
   const update = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
     const top = el.scrollTop;
-    const a = indexAt(Math.max(0, top - el.clientHeight));
-    const b = indexAt(top + el.clientHeight * 2);
+    const [a, b] = visibleRange(offsets, top, el.clientHeight);
     setRange((r) => (r[0] === a && r[1] === b ? r : [a, b]));
     setPage(indexAt(top + el.clientHeight * 0.35) + 1);
-  }, [indexAt, setPage]);
+  }, [indexAt, offsets, setPage]);
 
   useEffect(() => {
     const el = scroller.current!;
@@ -204,6 +206,12 @@ export function Viewer() {
 
   return (
     <div className="viewer">
+      {docIssue && (
+        <div className="doc-issue" role="alert">
+          <span>{docIssue} Some pages may stay blank until it is read again.</span>
+          <button className="btn" onClick={() => void retryDocIssue()}>Try again</button>
+        </div>
+      )}
       <div ref={scroller} className={`scroller tool-${tool}${panning ? " panning" : ""}`} onMouseUp={markFromSelection} onPointerDown={startPan} tabIndex={0} aria-label="Document">
         <div style={{ height: total, position: "relative" }}>
           <div className="pages" style={{ position: "absolute", top: offsets[a], left: 0, right: 0 }}>
