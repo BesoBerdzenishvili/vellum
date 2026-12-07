@@ -38,3 +38,18 @@ React 19 + TS (webview)                       Rust (src-tauri)
 
 ## Browser preview
 `src/lib/preview.ts` stands in for Rust when there is no Tauri shell, so `npm run dev` and screenshots work. Anything needing Rust rejects with a clear message.
+
+
+## Open documents, saving and the session copy
+- `store/app.ts` keeps the **active** document's state at the top level of the store (so panels read `doc`, `annots`, `pages` ... as before). Every other open tab is parked in a module-level map with its whole state, Undo history included, and swapped back in by `switchTab`. `tabs` / `activeTab` drive the tab strip. An ebook tab has `book` set and `doc` null.
+- **Unsaved** is judged against `saved` (what is on disk), not "anything exists": undoing back to the saved state makes the document clean again. `markSaved()` moves the mark; it never reloads anything.
+- **Save writes from a session copy.** The first Save copies the untouched file into the cache folder (`pdf_session_base`, `pdf/session.rs`), the viewer switches to reading that copy, and every Save is *copy + all edits* written over your file atomically. That is why Save can keep Undo history and zoom, and why Undo can reach back past a save (the next Save rewrites the file without the undone marks). The copy is deleted when the tab closes; copies older than a day are purged on the next one.
+- The viewer carries out each scroll request (`goto.nonce`) once; layout changes keep the page in the middle of the view in place.
+- Recent files, remembered pages and the page-slider setting are in the webview's local storage (`lib/recents.ts`).
+- Ebooks use foliate-js (`<foliate-view>`); the app's CSP allows `blob:` frames and styles for it.
+
+## Speech data for Piper (espeak-ng)
+`piper-rs` phonemizes with espeak-ng, which needs its `espeak-ng-data` folder. espeak-rs reads it once, from `PIPER_ESPEAKNG_DATA_DIRECTORY`, `./espeak-ng-data`, the executable's folder, or else the path compiled into the library (the build machine's `target/.../build/espeak-rs-sys-*/out/share`), which is why development worked and installs did not.
+- `src-tauri/resources/espeak-ng-data` is checked in (about 9 MB of compiled data; it is the same on every platform) and `tauri.conf.json` ships it as a bundle resource. In development `tts::espeak_data` finds it through the manifest folder. `scripts/stage-espeak.mjs` (`npm run stage:espeak`, run by `beforeBuildCommand`) does nothing when it is complete; `--force` rebuilds it from Cargo's build output.
+- `tts/espeak_data.rs` finds it at start-up (installed resource folder, next to the exe, and in debug builds the build folder), strips any `\\?\` prefix, and **overrides** the environment variable. If nothing is found, synthesis says where it looked.
+- To check an installer: build with `npm run tauri:build`, install, confirm `espeak-ng-data\phontab` exists in the install folder, link a voice and press Listen with no environment variables set.

@@ -5,6 +5,7 @@
 //! never baked into audio, so one cache serves every speed.
 pub mod cache;
 pub mod engine;
+pub mod espeak_data;
 pub mod piper_native;
 
 use serde::{Deserialize, Serialize};

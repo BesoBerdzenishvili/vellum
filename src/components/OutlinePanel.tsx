@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { buildOutlineFlow, linkContentsFlow } from "../lib/flows";
 import {
-  addAfter, addNode, countNodes, findNode, flatten, indentNode, moveNode, node, outdentNode, removeNode, shiftNode, updateNode, type DropWhere,
+  activeEntry, addAfter, addNode, countNodes, findNode, flatten, indentNode, moveNode, node, outdentNode, removeNode, shiftNode, updateNode, type DropWhere,
 } from "../lib/outline";
 import { confirmDelete } from "../lib/guard";
+import { sourceOf } from "../lib/pages";
 import { currentSourcePage, useApp } from "../store/app";
 import { useJobs } from "../store/jobs";
 import { Icon } from "./Icon";
 
 /** The document's outline: build it from the text, then edit it by hand. Each entry points at a page.
- *  Save and Save a copy write it into the PDF. */
+ *  Save and Save as write it into the PDF. */
 export function OutlinePanel() {
   const doc = useApp((s) => s.doc);
   const outline = useApp((s) => s.outline);
@@ -26,6 +27,25 @@ export function OutlinePanel() {
   const [busy, setBusy] = useState<"build" | "links" | null>(null);
   const [useModel, setUseModel] = useState(true);
   const dragId = useRef<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  /** The page of the opened file you are reading, which moves as you scroll. */
+  const here = useApp((s) => sourceOf(s.pages, s.currentPage) ?? s.currentPage);
+  const activeId = activeEntry(flatten(outline), here)?.id ?? null;
+
+  // The highlight stays on the section you are in. Scrolling moves it; clicking an entry still selects that entry,
+  // and it keeps the selection while you are on that entry's page (two entries can share a page).
+  useEffect(() => {
+    if (!activeId || editing) return;
+    setSel((cur) => {
+      const curNode = cur ? findNode(outline, cur) : null;
+      const act = findNode(outline, activeId);
+      return curNode && act && curNode.page === act.page ? cur : activeId;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+  useEffect(() => {
+    listRef.current?.querySelector(".o-row.sel")?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
 
   // A selected entry that was removed (for example by undo) is no longer selected.
   useEffect(() => { if (sel && !findNode(outline, sel)) setSel(null); if (editing && !findNode(outline, editing)) setEditing(null); }, [outline, sel, editing]);
@@ -124,7 +144,7 @@ export function OutlinePanel() {
           <p className="muted small">Build one from the text, or add entries by hand. Each entry jumps to a page. For scans, run Scan cleanup &amp; OCR first so there is text to read.</p>
         </div>
       ) : (
-        <ul className="outline editable" role="tree" aria-label="Outline">
+        <ul ref={listRef} className="outline editable" role="tree" aria-label="Outline">
           {rows.map(({ node: n, depth }) => (
             <li key={n.id} role="treeitem" aria-selected={sel === n.id} aria-level={depth + 1}>
               {editing === n.id ? (
@@ -154,7 +174,7 @@ export function OutlinePanel() {
           ))}
         </ul>
       )}
-      {outline.length > 0 && <p className="muted small pad">{countNodes(outline)} entries. Drag an entry onto another to move it; drop on the middle to nest it. Save or Save a copy writes the outline into the PDF.</p>}
+      {outline.length > 0 && <p className="muted small pad">{countNodes(outline)} entries. Drag an entry onto another to move it; drop on the middle to nest it. Save or Save as writes the outline into the PDF.</p>}
     </div>
   );
 }

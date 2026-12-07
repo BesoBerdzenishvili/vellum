@@ -66,6 +66,7 @@
 
   --u: 4px; /* spacing unit; everything is a multiple */
   --radius: 2px;
+  --menu-h: 30px;
   --toolbar-h: 44px;
   --status-h: 24px;
   --rail-w: 224px;

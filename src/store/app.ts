@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { basename, setFullscreen } from "../lib/bridge";
+import { basename, isEbookPath, setFullscreen } from "../lib/bridge";
+import { dropRecent, getPosition, pathKey, pushRecent, recentFiles, savePosition, storedJumpToClick, storeJumpToClick } from "../lib/recents";
 import { recolor, resizeText } from "../lib/annot";
 import { usePenPalette } from "./palette";
 import { destToPage, openPdf, type PDFDocumentProxy } from "../lib/pdf";
@@ -20,13 +21,25 @@ export type RightTab = "ask" | "listen" | "tools" | "models";
 export type FitMode = "width" | "page" | "custom";
 
 export interface DocState {
+  /** The file on disk. Save As changes it. */
   path: string;
   name: string;
   key: string;
   proxy: PDFDocumentProxy;
   numPages: number;
   size: number;
+  /** A private copy the viewer reads and Save writes from, made at the first Save (see `adoptBase`). */
+  base?: string | null;
 }
+
+/** An ebook that is open. Its bytes are read once; the reader draws them. */
+export interface BookState { path: string; name: string; key: string; size: number; file: File }
+
+/** One open document in the tab strip. */
+export interface TabInfo { id: string; kind: "pdf" | "book"; path: string; name: string; /** The document's cache id (audio and search index are stored under it). */ key?: string }
+
+/** What was on disk and in the list of changes at the last save (or when the file opened). Anything different is unsaved. */
+export interface SavedMarks { annots: Annot[]; pages: VPage[]; links: TocLink[]; forms: string; outline: string }
 
 /** Names the assistant can use when it asks for a colour. */
 const NAMED_COLORS: Record<string, Rgb> = {
@@ -53,6 +66,15 @@ interface Toast {
 
 interface AppStore {
   doc: DocState | null;
+  /** An ebook, when the active tab is one. `doc` is null then. */
+  book: BookState | null;
+  tabs: TabInfo[];
+  activeTab: string | null;
+  recent: string[];
+  /** Page slider: a click jumps to that spot. Off by default: a click moves one page toward it. */
+  jumpToClick: boolean;
+  setJumpToClick: (v: boolean) => void;
+  saved: SavedMarks;
   loading: boolean;
   /** Why the last open failed, with the file to try again. Only set while no document is open. */
   openError: { path: string; message: string } | null;
@@ -64,8 +86,8 @@ interface AppStore {
   scale: number;
   fit: FitMode;
   currentPage: number;
-  /** Set to scroll the viewer to a page; viewer clears it. */
-  goto: { page: number; nonce: number } | null;
+  /** Asks the viewer to scroll: to a page, or to an exact `top` when coming back to a tab. Each request has its own nonce and is handled once. `restore` keeps the spot while page sizes are still arriving. */
+  goto: { page: number; nonce: number; top?: number; restore?: boolean } | null;
 
   tool: Tool;
   /** The tool the first toolbar button stands for: select and move, or the hand. Remembered between sessions. */
@@ -110,13 +132,22 @@ interface AppStore {
   toasts: Toast[];
 
   // actions
-  /** Opens a file in place of the current one. If you have unsaved changes it asks first; `force` skips that question (Save uses it when it reopens the file it just wrote). */
+  /** Opens a file in a new tab (or shows its tab if it is already open). Other open documents stay as they are. */
   open: (path: string, opts?: { force?: boolean }) => Promise<void>;
+  /** Close the active tab without asking. Callers that may lose work use `closeTab`. */
   close: () => void;
+  /** Close a tab. Asks first when it has unsaved changes. Returns false if you cancelled. */
+  closeTab: (id: string) => Promise<boolean>;
+  switchTab: (id: string) => void;
+  /** Make the viewer read the session copy of the file, so Save can replace the file on disk. */
+  adoptBase: () => Promise<string>;
+  /** After Save or Save As: what is on disk now is what you see. */
+  markSaved: (path?: string) => void;
+  setBook: (patch: Partial<BookState>) => void;
   setScale: (s: number, fit?: FitMode) => void;
   setPage: (p: number) => void;
   /** Go to a position in the page list. */
-  gotoPage: (p: number) => void;
+  gotoPage: (p: number, opts?: { restore?: boolean }) => void;
   /** Go to a page of the opened file (the first place it appears in the page list). */
   gotoSource: (p: number) => void;
   /** Edit the page list as one undo step. `copies` maps a new page's id to the page it was copied from. */
@@ -201,8 +232,65 @@ function remapLinks(before: VPage[], after: VPage[], links: TocLink[], copies: R
   return out;
 }
 
+/** Inactive tabs keep their whole state here and get it back, undo history included, when you return. */
+interface PdfSnap {
+  doc: DocState; pageSizes: [number, number][]; scale: number; fit: FitMode; currentPage: number; top: number;
+  annots: Annot[]; pages: VPage[]; outline: OutlineNode[]; outlineBase: string; links: TocLink[]; past: Snap[]; future: Snap[];
+  redactions: Redaction[]; formValues: Record<string, string | boolean>; docIssue: string | null; saved: SavedMarks;
+}
+type Parked = { kind: "pdf"; snap: PdfSnap } | { kind: "book"; book: BookState };
+const parked = new Map<string, Parked>();
+/** The viewer's scroll offset, kept outside the store: it changes every frame and nothing renders from it. */
+export const viewState = { top: 0 };
+let tabSeq = 0;
+let gotoSeq = 0;
+let posTimer = 0;
+
+const formsSig = (f: Record<string, string | boolean>) => JSON.stringify(Object.entries(f).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** The same pages in the same order and turn (ids do not matter: Reset hands out the same pages in a new list). */
+const samePages = (a: VPage[], b: VPage[]) => a === b || (a.length === b.length && a.every((p, i) => p.source === b[i].source && p.rotate === b[i].rotate));
+
+/** Same marks, compared cheaply: identical lists are equal at once; otherwise only items that are not the same object are compared by content. */
+const sameList = <T,>(a: T[], b: T[]) => a === b || (a.length === b.length && a.every((x, i) => x === b[i] || JSON.stringify(x) === JSON.stringify(b[i])));
+
+interface DirtyView { annots: Annot[]; pages: VPage[]; links: TocLink[]; formValues: Record<string, string | boolean>; outline: OutlineNode[]; saved: SavedMarks }
+const dirtyOf = (s: DirtyView): boolean =>
+  !sameList(s.annots, s.saved.annots) || !samePages(s.pages, s.saved.pages) || !sameList(s.links, s.saved.links) || formsSig(s.formValues) !== s.saved.forms || outlineSig(s.outline) !== s.saved.outline;
+
+/** Unsaved work in the active document, as a selector (the title bar shows a dot for it). */
+export const isDirtyState = (s: DirtyView & { doc: unknown }): boolean => !!s.doc && dirtyOf(s);
+
+/** Is this tab holding unsaved work? Works for the active tab and parked ones. */
+export function tabDirty(id: string): boolean {
+  const st = useApp.getState();
+  if (st.activeTab === id) return !!st.doc && dirtyOf(st);
+  const p = parked.get(id);
+  return p?.kind === "pdf" && dirtyOf(p.snap);
+}
+
+/** Remember where you are in the active document, for the next time you open it. */
+export function rememberPosition() {
+  const s = useApp.getState();
+  if (s.doc) savePosition(s.doc.path, { page: s.currentPage });
+}
+
+const NONE_ANNOTS: Annot[] = [];
+const NONE_PAGES: VPage[] = [];
+const NONE_LINKS: TocLink[] = [];
+const NO_DOC = {
+  doc: null, book: null, docIssue: null, pageSizes: [] as [number, number][], annots: NONE_ANNOTS, pages: NONE_PAGES, outline: [] as OutlineNode[], outlineBase: "[]",
+  links: NONE_LINKS, past: [] as Snap[], future: [] as Snap[], redactions: [] as Redaction[], formValues: {} as Record<string, string | boolean>, selection: "", selectedId: null,
+  saved: { annots: NONE_ANNOTS, pages: NONE_PAGES, links: NONE_LINKS, forms: "[]", outline: "[]" } as SavedMarks, goto: null,
+};
+
 export const useApp = create<AppStore>((set, get) => ({
   doc: null,
+  book: null,
+  tabs: [],
+  activeTab: null,
+  recent: recentFiles(),
+  jumpToClick: storedJumpToClick(),
+  saved: NO_DOC.saved,
   loading: false,
   openError: null,
   docIssue: null,
@@ -246,59 +334,19 @@ export const useApp = create<AppStore>((set, get) => ({
 
   toasts: [],
 
-  async open(path, opts) {
-    // One document is open at a time, so opening another closes this one. Ask before dropping changes.
-    if (!opts?.force && get().doc) {
-      const { guardUnsaved } = await import("../lib/guard");
-      if (!(await guardUnsaved("open"))) return;
-    }
+  async open(path) {
+    const known = get().tabs.find((t) => pathKey(t.path) === pathKey(path));
+    if (known) { get().switchTab(known.id); return; }
     set({ loading: true, openError: null });
     try {
-      const prev = get().doc;
-      const { doc: proxy, size } = await openPdf(path);
-      const key = await api.pdfFingerprint(path);
-      void prev?.proxy.loadingTask.destroy();
-      if (prev) api.ragDrop(prev.key).catch(() => {});
-      set({
-        doc: { path, name: basename(path), key, proxy, numPages: proxy.numPages, size },
-        pageSizes: [],
-        currentPage: 1,
-        annots: [], pages: identityPages(proxy.numPages), outline: [], outlineBase: "[]", links: [],
-        past: [], future: [], selectedId: null, redactions: [], formValues: {}, selection: "",
-        fit: "width", docIssue: null,
-      });
-      const source = pdfSourceOf(proxy);
-      source?.onFailure((e) => { if (get().doc?.proxy === proxy) set({ docIssue: e.title }); });
-      source?.onRecovered(() => { if (get().doc?.proxy === proxy) set({ docIssue: null }); });
-      // The file's own bookmarks become the outline you can edit.
-      proxy.getOutline().then(async (o) => {
-        const tree = await fromPdfOutline(o as never, (d) => destToPage(proxy, d));
-        if (get().doc?.proxy === proxy) set({ outline: tree, outlineBase: outlineSig(tree) });
-      }).catch((e) => {
-        // Bookmarks are optional: the document stays usable without them, but the failure is recorded.
-        failure("load", { docId: source?.docId, operation: "read bookmarks" }, e, proxy);
-      });
-      // Page sizes in the background; the viewer lays out with the first page's size until they arrive.
-      // A page that fails keeps the size of the page before it, so one bad page does not stop the rest.
-      (async () => {
-        const sizes: [number, number][] = [];
-        for (let i = 1; i <= proxy.numPages; i++) {
-          if (get().doc?.proxy !== proxy) return;
-          try {
-            const p = await loadPage(proxy, i).promise;
-            const v = p.getViewport({ scale: 1 });
-            sizes.push([v.width, v.height]);
-          } catch (e) {
-            failure("page", { docId: source?.docId, page: i, operation: "read page size" }, e, proxy);
-            sizes.push(sizes[sizes.length - 1] ?? [612, 792]);
-          }
-          if (i % 40 === 0 || i === proxy.numPages) set((s) => (s.doc?.proxy === proxy ? { pageSizes: [...sizes] } : s));
-        }
-      })();
+      if (isEbookPath(path)) await openBookFile(path);
+      else await openPdfFile(path);
+      set({ recent: pushRecent(path) });
     } catch (e) {
       const message = e instanceof PdfError ? e.message : e instanceof Error ? e.message : String(e);
       if (e instanceof PdfError) reportPdfError(e);
-      if (get().doc) get().notify(`Could not open ${basename(path)}: ${message}`, "error");
+      set({ recent: dropRecent(path) });
+      if (get().activeTab) get().notify(`Could not open ${basename(path)}: ${message}`, "error");
       else set({ openError: { path, message: `Could not open ${basename(path)}. ${message}` } });
     } finally {
       set({ loading: false });
@@ -312,11 +360,61 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   close() {
-    const d = get().doc;
-    void d?.proxy.loadingTask.destroy();
-    if (d) api.ragDrop(d.key).catch(() => {});
-    set({ doc: null, docIssue: null, pageSizes: [], annots: [], pages: [], outline: [], outlineBase: "[]", links: [], past: [], future: [], redactions: [], formValues: {}, selection: "" });
+    const id = get().activeTab;
+    if (id) removeTab(id);
   },
+
+  async closeTab(id) {
+    if (!get().tabs.some((t) => t.id === id)) return true;
+    if (get().activeTab !== id) get().switchTab(id); // so the question is about the document you see
+    if (tabDirty(id)) {
+      const { guardUnsaved } = await import("../lib/guard");
+      if (!(await guardUnsaved("closeDoc"))) return false;
+    }
+    removeTab(id);
+    return true;
+  },
+
+  switchTab(id) {
+    if (get().activeTab === id || !parked.has(id)) return;
+    parkActive();
+    activate(id);
+  },
+
+  async adoptBase() {
+    const d = get().doc;
+    if (!d) throw new Error("No document is open.");
+    if (d.base) return d.base;
+    const base = await api.sessionBase(d.path);
+    try {
+      const { doc: proxy } = await openPdf(base);
+      watchSource(proxy);
+      const old = d.proxy;
+      set((s) => (s.doc?.key === d.key && s.doc.path === d.path ? { doc: { ...s.doc, proxy, base } } : s));
+      void old.loadingTask.destroy();
+    } catch (e) {
+      api.sessionDrop(base).catch(() => {});
+      throw e;
+    }
+    return base;
+  },
+
+  markSaved(path) {
+    set((s) => {
+      const saved: SavedMarks = { annots: s.annots, pages: s.pages, links: s.links, forms: formsSig(s.formValues), outline: outlineSig(s.outline) };
+      if (!s.doc || !path || path === s.doc.path) return { saved };
+      const name = basename(path);
+      return {
+        saved,
+        doc: { ...s.doc, path, name },
+        tabs: s.tabs.map((t) => (t.id === s.activeTab ? { ...t, path, name } : t)),
+        recent: pushRecent(path),
+      };
+    });
+  },
+
+  setBook: (patch) => set((s) => (s.book ? { book: { ...s.book, ...patch } } : s)),
+  setJumpToClick(jumpToClick) { storeJumpToClick(jumpToClick); set({ jumpToClick }); },
 
   async toggleFullscreen(on) {
     const want = on ?? !get().fullscreen;
@@ -324,8 +422,12 @@ export const useApp = create<AppStore>((set, get) => ({
     catch (e) { get().notify(`Could not ${want ? "enter" : "leave"} full screen. ${e instanceof Error ? e.message : String(e)}`, "error"); }
   },
   setScale: (scale, fit = "custom") => set({ scale: Math.min(6, Math.max(0.1, scale)), fit }),
-  setPage: (currentPage) => set({ currentPage }),
-  gotoPage: (page) => set({ goto: { page, nonce: Date.now() }, currentPage: page }),
+  setPage(currentPage) {
+    set({ currentPage });
+    window.clearTimeout(posTimer);
+    posTimer = window.setTimeout(rememberPosition, 800); // so a crash still reopens near where you were
+  },
+  gotoPage: (page, opts) => set({ goto: { page, nonce: ++gotoSeq, restore: opts?.restore }, currentPage: page }),
   gotoSource(source) {
     const v = firstVirtual(get().pages, source);
     if (v === null) { get().notify(`Page ${source} is not in this document any more. You deleted it.`, "info"); return; }
@@ -468,6 +570,138 @@ export const useApp = create<AppStore>((set, get) => ({
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));
 
+
+// ------------------------------------------------------------------ tabs
+
+/** Watch the file's byte source: a read that fails shows the "try again" bar, a recovery hides it. */
+function watchSource(proxy: PDFDocumentProxy) {
+  const source = pdfSourceOf(proxy);
+  source?.onFailure((e) => { if (useApp.getState().doc?.proxy === proxy) useApp.setState({ docIssue: e.title }); });
+  source?.onRecovered(() => { if (useApp.getState().doc?.proxy === proxy) useApp.setState({ docIssue: null }); });
+}
+
+/** Put the active document away, with everything about it, so another can take the window. */
+function parkActive() {
+  const s = useApp.getState();
+  const id = s.activeTab;
+  if (!id) return;
+  if (s.doc) {
+    rememberPosition();
+    parked.set(id, { kind: "pdf", snap: {
+      doc: s.doc, pageSizes: s.pageSizes, scale: s.scale, fit: s.fit, currentPage: s.currentPage, top: viewState.top,
+      annots: s.annots, pages: s.pages, outline: s.outline, outlineBase: s.outlineBase, links: s.links, past: s.past, future: s.future,
+      redactions: s.redactions, formValues: s.formValues, docIssue: s.docIssue, saved: s.saved,
+    } });
+  } else if (s.book) parked.set(id, { kind: "book", book: s.book });
+  useApp.setState({ ...NO_DOC, activeTab: null });
+}
+
+/** Bring a parked tab back exactly as it was. */
+function activate(id: string) {
+  const p = parked.get(id);
+  if (!p) return;
+  parked.delete(id);
+  if (p.kind === "book") { useApp.setState({ ...NO_DOC, book: p.book, activeTab: id }); return; }
+  const { snap } = p;
+  useApp.setState({ ...NO_DOC, ...snap, activeTab: id, goto: { page: snap.currentPage, top: snap.top, nonce: ++gotoSeq } });
+}
+
+function removeTab(id: string) {
+  const s = useApp.getState();
+  const i = s.tabs.findIndex((t) => t.id === id);
+  if (i < 0) return;
+  if (s.activeTab === id) {
+    const d = s.doc;
+    rememberPosition();
+    if (d) { void d.proxy.loadingTask.destroy(); api.ragDrop(d.key).catch(() => {}); if (d.base) api.sessionDrop(d.base).catch(() => {}); }
+    const tabs = s.tabs.filter((t) => t.id !== id);
+    useApp.setState({ ...NO_DOC, tabs, activeTab: null });
+    const next = tabs[Math.min(i, tabs.length - 1)];
+    if (next) activate(next.id);
+    return;
+  }
+  const p = parked.get(id);
+  if (p?.kind === "pdf") {
+    const d = p.snap.doc;
+    void d.proxy.loadingTask.destroy(); api.ragDrop(d.key).catch(() => {}); if (d.base) api.sessionDrop(d.base).catch(() => {});
+  }
+  parked.delete(id);
+  useApp.setState({ tabs: s.tabs.filter((t) => t.id !== id) });
+}
+
+async function openPdfFile(path: string) {
+  const { doc: proxy, size } = await openPdf(path);
+  let key: string;
+  try { key = await api.pdfFingerprint(path); } catch (e) { void proxy.loadingTask.destroy(); throw e; }
+  parkActive();
+  const id = `t${++tabSeq}`;
+  const name = basename(path);
+  const pages = identityPages(proxy.numPages);
+  // Unsaved is judged by identity with these arrays, so a fresh document must start from the very arrays the state holds.
+  const saved: SavedMarks = { annots: NO_DOC.annots, pages, links: NO_DOC.links, forms: "[]", outline: "[]" };
+  useApp.setState((s) => ({
+    ...NO_DOC,
+    doc: { path, name, key, proxy, numPages: proxy.numPages, size, base: null },
+    tabs: [...s.tabs, { id, kind: "pdf", path, name, key }], activeTab: id,
+    currentPage: 1, pages, saved, fit: "width",
+  }));
+  watchSource(proxy);
+  const source = pdfSourceOf(proxy);
+  const here = () => useApp.getState().doc?.proxy === proxy || [...parked.values()].some((p) => p.kind === "pdf" && p.snap.doc.proxy === proxy);
+  const patch = (fn: (s: ReturnType<typeof useApp.getState>) => Partial<ReturnType<typeof useApp.getState>>) => {
+    // The work below finishes later; the document may be in the foreground or parked by then.
+    const st = useApp.getState();
+    if (st.doc?.proxy === proxy) { useApp.setState(fn(st)); return; }
+    for (const p of parked.values()) if (p.kind === "pdf" && p.snap.doc.proxy === proxy) Object.assign(p.snap, fn(st));
+  };
+  // The file's own bookmarks become the outline you can edit.
+  proxy.getOutline().then(async (o) => {
+    const tree = await fromPdfOutline(o as never, (d) => destToPage(proxy, d));
+    if (!here()) return;
+    const sig = outlineSig(tree);
+    patch((s) => ({ outline: tree, outlineBase: sig, saved: { ...s.saved, outline: sig } }));
+  }).catch((e) => {
+    // Bookmarks are optional: the document stays usable without them, but the failure is recorded.
+    failure("load", { docId: source?.docId, operation: "read bookmarks" }, e, proxy);
+  });
+  // Page sizes in the background; the viewer lays out with the first page's size until they arrive.
+  // A page that fails keeps the size of the page before it, so one bad page does not stop the rest.
+  (async () => {
+    const sizes: [number, number][] = [];
+    for (let i = 1; i <= proxy.numPages; i++) {
+      if (!here()) return;
+      try {
+        const p = await loadPage(proxy, i).promise;
+        const v = p.getViewport({ scale: 1 });
+        sizes.push([v.width, v.height]);
+      } catch (e) {
+        failure("page", { docId: source?.docId, page: i, operation: "read page size" }, e, proxy);
+        sizes.push(sizes[sizes.length - 1] ?? [612, 792]);
+      }
+      if (i % 40 === 0 || i === proxy.numPages) patch(() => ({ pageSizes: [...sizes] }));
+    }
+  })();
+  // Reopen where you stopped.
+  const back = getPosition(path)?.page;
+  useApp.getState().gotoPage(back && back > 0 && back <= proxy.numPages ? back : 1, { restore: true });
+}
+
+async function openBookFile(path: string) {
+  const { size } = await api.pdfStat(path);
+  const bytes = await api.pdfReadRange(path, 0, size);
+  const file = new File([bytes], basename(path));
+  const key = await api.pdfFingerprint(path);
+  parkActive();
+  const id = `t${++tabSeq}`;
+  const name = basename(path);
+  useApp.setState((s) => ({ ...NO_DOC, book: { path, name, key, size, file }, tabs: [...s.tabs, { id, kind: "book", path, name, key }], activeTab: id }));
+}
+
+/** Everything the window must hold back for: true when any open document has unsaved work. */
+export function anyDirty(): boolean {
+  return useApp.getState().tabs.some((t) => tabDirty(t.id));
+}
+
 /** Everything Save writes: marks, form values, and (only when they changed) the page list, outline and contents links. */
 export function pendingPayload(): {
   annots: AnnotSpec[]; forms: FormValue[];
@@ -493,19 +727,24 @@ export function pendingPayload(): {
 /** What is unsaved, in words, for the "Save changes?" question. */
 export function dirtySummary(): string[] {
   const s = useApp.getState();
-  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const out: string[] = [];
-  if (s.annots.length) out.push(plural(s.annots.length, "annotation"));
-  if (Object.keys(s.formValues).length) out.push(plural(Object.keys(s.formValues).length, "form field"));
-  if (s.doc && pagesEdited(s.pages, s.doc.numPages)) out.push("page changes");
-  if (outlineSig(s.outline) !== s.outlineBase) out.push("outline changes");
-  if (s.links.length) out.push(plural(s.links.length, "contents link"));
+  if (!sameList(s.annots, s.saved.annots)) out.push("changes to marks and notes");
+  if (formsSig(s.formValues) !== s.saved.forms) out.push("form changes");
+  if (!samePages(s.pages, s.saved.pages)) out.push("page changes");
+  if (outlineSig(s.outline) !== s.saved.outline) out.push("outline changes");
+  if (!sameList(s.links, s.saved.links)) out.push("contents link changes");
   return out;
 }
 
+/** Does the document you see differ from what is saved? Undoing back to the saved state makes it clean again. */
 export function isDirty(): boolean {
   const s = useApp.getState();
-  return s.annots.length > 0 || Object.keys(s.formValues).length > 0 || s.links.length > 0 || (!!s.doc && pagesEdited(s.pages, s.doc.numPages)) || outlineSig(s.outline) !== s.outlineBase;
+  return !!s.doc && dirtyOf(s);
+}
+
+/** Marks that are not in the saved file yet. */
+export function unsavedMarks(s: Pick<AppStore, "annots" | "saved">): number {
+  return s.annots.filter((a) => !s.saved.annots.includes(a)).length;
 }
 
 /** The page of the opened file behind the page you are looking at. */

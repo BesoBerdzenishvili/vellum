@@ -9,3 +9,4 @@ public/pdfjs/
 .zipignore
 zipper.bat
 package-lock.json
+# (src-tauri/resources/espeak-ng-data is checked in: it is the speech data the installer ships, and `tauri dev` reads it too.)

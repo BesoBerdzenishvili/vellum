@@ -12,6 +12,15 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// The prepared data folder, or the explanation of why there is none.
+fn espeak_ready() -> AppResult<()> {
+    // Not prepared at start-up (tests, tools): do it now with what can be found without the app's resource folder.
+    match super::espeak_data::prepare_espeak(None) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(AppError::msg(e)),
+    }
+}
+
 #[derive(Deserialize, Debug)]
 struct AudioCfg {
     #[serde(default = "default_rate")]
@@ -120,6 +129,8 @@ pub async fn synthesize(model_path: &str, voice: &str, text: &str) -> AppResult<
 fn synth_blocking(model: &Path, speaker: i64, text: &str) -> AppResult<Vec<f32>> {
     use piper_rs::synth::PiperSpeechSynthesizer;
     use std::sync::{Arc, Mutex, OnceLock};
+
+    espeak_ready()?;
 
     /// One synthesis at a time. The player prefetches the next sentences while the current one is playing, so
     /// several of these calls overlap. espeak-ng (the text-to-phoneme step) keeps global state and is not

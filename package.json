@@ -1,7 +1,7 @@
 {
   "name": "vellum",
   "private": true,
-  "version": "0.4.0",
+  "version": "1.1.7",
   "type": "module",
   "license": "MIT",
   "description": "Vellum: a local-first PDF workbench with on-device AI. Version is synced from src-tauri/Cargo.toml (see docs/VERSIONING.md).",
@@ -21,13 +21,15 @@
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "version:bump": "node scripts/bump-version.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "stage:espeak": "node scripts/stage-espeak.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/hanken-grotesk": "^5.3.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
+    "foliate-js": "^1.0.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

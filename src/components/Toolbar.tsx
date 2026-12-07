@@ -66,7 +66,6 @@ export function Toolbar() {
       <div className="tb-group">
         <button className="icon-btn" title="Open (Ctrl+O)" onClick={() => run(openDialog())}><Icon name="open" /></button>
         <button className="icon-btn" title="Save (Ctrl+S)" disabled={!has} onClick={() => run(saveDocument(false))}><Icon name="save" /></button>
-        <button className="btn-text" title="Save a copy (Ctrl+Shift+S)" disabled={!has} onClick={() => run(saveDocument(true))}>Save a copy</button>
         <button className="icon-btn" title="Undo (Ctrl+Z)" disabled={!s.past.length} onClick={s.undo}><Icon name="undo" /></button>
         <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" disabled={!s.future.length} onClick={s.redo}><Icon name="redo" /></button>
       </div>

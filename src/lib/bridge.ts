@@ -56,6 +56,31 @@ export async function pickPdfs(multiple: boolean): Promise<string[]> {
   return Array.isArray(r) ? r : [r];
 }
 
+/** Everything Vellum can open: PDFs and ebooks. */
+export const EBOOK_EXTENSIONS = ["epub", "mobi", "azw", "azw3", "kf8", "fb2", "fbz", "cbz"];
+export const OPEN_EXTENSIONS = ["pdf", ...EBOOK_EXTENSIONS];
+export const isEbookPath = (p: string) => EBOOK_EXTENSIONS.includes((p.split(".").pop() ?? "").toLowerCase()) || /\.fb2\.zip$/i.test(p);
+export const isOpenablePath = (p: string) => OPEN_EXTENSIONS.includes((p.split(".").pop() ?? "").toLowerCase());
+
+/** The Open dialog: PDFs and ebooks together, or either on its own. */
+export async function pickDocuments(multiple: boolean): Promise<string[]> {
+  if (!isTauri) {
+    const { previewPick } = await import("./preview");
+    return previewPick(multiple);
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({
+    multiple,
+    filters: [
+      { name: "PDFs and ebooks", extensions: OPEN_EXTENSIONS },
+      { name: "PDF", extensions: ["pdf"] },
+      { name: "Ebooks", extensions: EBOOK_EXTENSIONS },
+    ],
+  });
+  if (!r) return [];
+  return Array.isArray(r) ? r : [r];
+}
+
 export async function pickFolder(): Promise<string | null> {
   if (!isTauri) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
@@ -95,7 +120,7 @@ export async function onFileDrop(handler: (paths: string[]) => void): Promise<Un
   }
   const { getCurrentWebview } = await import("@tauri-apps/api/webview");
   return getCurrentWebview().onDragDropEvent((e) => {
-    if (e.payload.type === "drop") handler(e.payload.paths.filter((p) => p.toLowerCase().endsWith(".pdf")));
+    if (e.payload.type === "drop") handler(e.payload.paths.filter(isOpenablePath));
   });
 }
 
@@ -117,6 +142,16 @@ export async function isFullscreen(): Promise<boolean> {
 }
 
 /** Fills the screen, or goes back to a normal window. Returns the new state. */
+/** The window's title bar text. Best effort: the in-page title is the one people read. */
+export async function setWindowTitle(title: string): Promise<void> {
+  document.title = title;
+  if (!isTauri) return;
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setTitle(title);
+  } catch { /* no permission or no window */ }
+}
+
 export async function setFullscreen(on: boolean): Promise<boolean> {
   if (!isTauri) {
     if (on) await document.documentElement.requestFullscreen();

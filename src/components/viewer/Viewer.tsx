@@ -3,7 +3,8 @@ import { mergeLines, rectFromViewport, viewportOf, type Box } from "../../lib/an
 import { failure, sourceOf } from "../../lib/pdfLoad";
 import { rotatedSize } from "../../lib/pages";
 import type { Rect } from "../../lib/types";
-import { useApp } from "../../store/app";
+import { pinchScale, wheelZoomFactor } from "../../lib/zoom";
+import { useApp, viewState } from "../../store/app";
 import { useHighlightPalette } from "../../store/palette";
 import { pageIndexAt, visibleRange } from "../../lib/virtualize";
 import { PageView } from "./PageView";
@@ -75,6 +76,7 @@ export function Viewer() {
     const el = scroller.current;
     if (!el) return;
     const top = el.scrollTop;
+    viewState.top = top;
     const [a, b] = visibleRange(offsets, top, el.clientHeight);
     setRange((r) => (r[0] === a && r[1] === b ? r : [a, b]));
     setPage(indexAt(top + el.clientHeight * 0.35) + 1);
@@ -89,35 +91,86 @@ export function Viewer() {
     return () => { el.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
   }, [update]);
 
-  // Keep the reading position when zoom changes.
-  const prev = useRef({ scale, total });
+  // Keep what you are reading in place when the layout changes: zoom, the window size, or page sizes arriving.
+  // The anchor is the page at the middle of the view and how far down it the middle is, so it holds at any zoom.
+  const prev = useRef({ offsets, key: doc.key });
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && prev.current.scale !== scale && prev.current.total > 0) {
-      el.scrollTop = ((el.scrollTop + el.clientHeight / 2) / prev.current.total) * total - el.clientHeight / 2;
+    const before = prev.current;
+    prev.current = { offsets, key: doc.key };
+    if (el && before.key === doc.key && before.offsets !== offsets && before.offsets.length > 1) {
+      const mid = el.scrollTop + el.clientHeight / 2;
+      const i = Math.min(pageIndexAt(before.offsets, mid), before.offsets.length - 2, offsets.length - 2);
+      const oldH = Math.max(1, before.offsets[i + 1] - GAP - before.offsets[i]);
+      const f = Math.min(1.5, Math.max(-0.5, (mid - before.offsets[i]) / oldH));
+      const newH = offsets[i + 1] - GAP - offsets[i];
+      el.scrollTop = offsets[i] + f * newH - el.clientHeight / 2;
     }
-    prev.current = { scale, total };
     update();
-  }, [scale, total, update]);
+  }, [offsets, doc.key, update]);
 
+  // A request to scroll (outline click, page box, back to a tab, reopening at the last page) is carried out once.
+  // Without that, every later layout change re-ran the old request and threw the view back to the last jump.
+  // A reopened document keeps its spot while page sizes are still arriving, until you scroll yourself or they are all in.
+  const handled = useRef(-1);
+  const hold = useRef(false);
   useEffect(() => {
-    if (goto && scroller.current) scroller.current.scrollTo({ top: Math.max(0, offsets[goto.page - 1] - 12) });
+    const el = scroller.current;
+    if (!goto || !el) return;
+    const target = () => (goto.top !== undefined ? goto.top : Math.max(0, offsets[goto.page - 1] - 12));
+    if (handled.current !== goto.nonce) {
+      handled.current = goto.nonce;
+      hold.current = !!goto.restore && goto.top === undefined;
+      el.scrollTo({ top: target() });
+    } else if (hold.current) el.scrollTo({ top: target() });
   }, [goto, offsets]);
+  useEffect(() => { if (pageSizes.length >= doc.numPages) hold.current = false; }, [pageSizes.length, doc.numPages]);
+  useEffect(() => {
+    const el = scroller.current!;
+    const release = () => { hold.current = false; };
+    el.addEventListener("wheel", release, { passive: true });
+    el.addEventListener("pointerdown", release);
+    window.addEventListener("keydown", release);
+    return () => { el.removeEventListener("wheel", release); el.removeEventListener("pointerdown", release); window.removeEventListener("keydown", release); };
+  }, []);
 
-  // Ctrl + wheel and a two-finger pinch on a touchpad zoom. Browsers report a pinch as a Ctrl + wheel event with
-  // many small deltas, so the zoom follows the size of each delta: a pinch is smooth and a mouse wheel notch
-  // (a delta of about 100) is about one 20% step. Non-passive so the browser's own page zoom does not fire.
+  // Ctrl + wheel and a two-finger pinch on a touchpad zoom. Chromium (WebView2 on Windows) reports a touchpad pinch as a
+  // Ctrl + wheel event, so spreading two fingers apart zooms in and pinching them together zooms out, no Ctrl key needed.
+  // A pinch sends many small fractional deltas and follows your fingers; a mouse wheel notch is one ~20% step.
+  // Non-passive so the browser's own page zoom does not fire as well.
   useEffect(() => {
     const el = scroller.current!;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
-      const d = Math.max(-100, Math.min(100, e.deltaY * unit));
-      setScale(useApp.getState().scale * Math.exp(-d * 0.0018));
+      setScale(useApp.getState().scale * wheelZoomFactor(e));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
+  }, [setScale]);
+
+  // Two fingers on a touch screen: pinch to zoom.
+  useEffect(() => {
+    const el = scroller.current!;
+    const touches = new Map<number, { x: number; y: number }>();
+    let start: { scale: number; dist: number } | null = null;
+    const dist = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) start = { scale: useApp.getState().scale, dist: dist() };
+    };
+    const move = (e: PointerEvent) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2 && start) setScale(pinchScale(start.scale, start.dist, dist()));
+    };
+    const up = (e: PointerEvent) => { touches.delete(e.pointerId); if (touches.size < 2) start = null; };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    return () => { el.removeEventListener("pointerdown", down); el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); };
   }, [setScale]);
 
   // Safari-style pinch (WebKit sends gesture events instead of Ctrl + wheel).

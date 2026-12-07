@@ -81,6 +81,9 @@ export const api = {
   pdfStat: (path: string) => call<{ size: number; modifiedMs: number }>("pdf_stat", { path }),
   pdfReadRange: (path: string, start: number, length: number) => call<ArrayBuffer>("pdf_read_range", { path, start, length }),
   pdfFingerprint: (path: string) => call<string>("pdf_fingerprint", { path }),
+  /** A private copy of the file for this session. Save writes from it, so Undo can reach back past a save. */
+  sessionBase: (path: string) => call<string>("pdf_session_base", { path }),
+  sessionDrop: (path: string) => call<void>("pdf_session_drop", { path }),
   siblingPath: (path: string, suffix: string) => call<string>("sibling_path", { path, suffix }),
   saveAnnotations: (path: string, outputPath: string, annots: AnnotSpec[], forms: FormValue[], extra: SaveExtra = {}) =>
     call<{ outputPath: string; written: number }>("pdf_save_annotations", { path, outputPath, annots, forms, ops: extra.ops ?? null, outline: extra.outline ?? null, links: extra.links ?? [] }),

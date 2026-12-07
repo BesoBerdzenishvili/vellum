@@ -1,6 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {
+  touch-action: pan-x pan-y; /* no browser pinch-zoom of the whole window; Vellum zooms the document */
   background: var(--bg); color: var(--ink);
   font: 400 var(--fs-3)/1.45 var(--font-ui);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;

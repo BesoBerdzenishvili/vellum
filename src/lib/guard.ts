@@ -1,5 +1,5 @@
 // Questions that stand between you and losing work: unsaved changes, and every kind of delete.
-import { dirtySummary, isDirty, useApp } from "../store/app";
+import { anyDirty, dirtySummary, isDirty, tabDirty, useApp } from "../store/app";
 import { ask } from "../store/confirm";
 import type { Annot } from "./types";
 
@@ -32,16 +32,16 @@ export function annotLabel(a: Annot): string {
 }
 
 /** Before something replaces or closes the document. Returns true when it is fine to go on. */
-export async function guardUnsaved(then: "open" | "close"): Promise<boolean> {
+export async function guardUnsaved(then: "open" | "close" | "closeDoc"): Promise<boolean> {
   if (!isDirty()) return true;
   const s = useApp.getState();
   const name = s.doc?.name ?? "this document";
   const id = await ask({
     title: `Save changes to ${name}?`,
-    body: `You have unsaved changes: ${dirtySummary().join(", ")}. ${then === "open" ? "Opening another file closes this one." : "Closing the app discards them."}`,
+    body: `You have unsaved changes: ${dirtySummary().join(", ")}. ${then === "closeDoc" ? "Closing this document discards them." : then === "open" ? "Opening another file closes this one." : "Closing the app discards them."}`,
     actions: [
       { id: "save", label: "Save", kind: "primary" },
-      { id: "copy", label: "Save a copy…" },
+      { id: "copy", label: "Save as…" },
       { id: "discard", label: "Don't save", kind: "danger" },
       { id: "cancel", label: "Cancel" },
     ],
@@ -57,4 +57,17 @@ export async function guardUnsaved(then: "open" | "close"): Promise<boolean> {
     s.notify(e instanceof Error ? e.message : String(e), "error");
     return false;
   }
+}
+
+/** Before the window closes: every open document with unsaved work gets its own question. Returns true when it is fine to quit. */
+export async function guardAllUnsaved(): Promise<boolean> {
+  if (!anyDirty()) return true;
+  const st = useApp.getState();
+  for (const t of st.tabs) {
+    if (!useApp.getState().tabs.some((x) => x.id === t.id)) continue;
+    if (!tabDirty(t.id)) continue;
+    useApp.getState().switchTab(t.id); // so the question names the right document
+    if (!(await guardUnsaved("close"))) return false;
+  }
+  return true;
 }

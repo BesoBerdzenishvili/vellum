@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addAfter, addNode, applyRefinement, buildOutline, countNodes, findNode, flatten, indentNode, linksFromContents, moveNode, node, outdentNode,
+  activeEntry, addAfter, addNode, applyRefinement, buildOutline, countNodes, findNode, flatten, indentNode, linksFromContents, moveNode, node, outdentNode,
   removeNode, shiftNode, treeFromLevels, updateNode, type OutlineNode,
 } from "./outline";
 import type { PageText, TextBox } from "./pdf";
@@ -142,5 +142,24 @@ describe("model refinement", () => {
     expect(applyRefinement(nodes, "no json here")).toBeNull();
     expect(applyRefinement(nodes, "[]")).toBeNull();
     expect(applyRefinement(nodes, '[{"i":99,"title":"x","level":1}]')).toBeNull();
+  });
+});
+
+describe("the section you are in", () => {
+  const tree = treeFromLevels([
+    { title: "One", page: 1, level: 1 },
+    { title: "One A", page: 3, level: 2 },
+    { title: "Two", page: 8, level: 1 },
+    { title: "Two A", page: 8, level: 2 },
+    { title: "No page", page: null, level: 1 },
+  ]);
+  const rows = flatten(tree);
+  it("follows the page", () => {
+    expect(activeEntry(rows, 1)?.title).toBe("One");
+    expect(activeEntry(rows, 5)?.title).toBe("One A");
+    expect(activeEntry(rows, 9)?.title).toBe("Two A");
+  });
+  it("has no entry before the first one", () => {
+    expect(activeEntry(flatten([node("Late", 4)]), 2)).toBeNull();
   });
 });
