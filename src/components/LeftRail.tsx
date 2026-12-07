@@ -7,8 +7,46 @@ import { useFind } from "../store/find";
 import { confirmDelete } from "../lib/guard";
 import { Icon } from "./Icon";
 import { OutlinePanel } from "./OutlinePanel";
+import { useBook, type TocItem } from "../store/book";
+
+/** The contents of an ebook: read-only, and it follows the chapter you are in. */
+function BookContents() {
+  const toc = useBook((s) => s.toc);
+  const current = useBook((s) => s.current);
+  const go = useBook((s) => s.go);
+  const ref = useRef<HTMLUListElement>(null);
+  useEffect(() => { ref.current?.querySelector(".o-row.sel")?.scrollIntoView({ block: "nearest" }); }, [current]);
+  const rows: { item: TocItem; depth: number }[] = [];
+  const walk = (items: TocItem[], depth: number) => items.forEach((it) => { rows.push({ item: it, depth }); if (it.subitems) walk(it.subitems, depth + 1); });
+  walk(toc, 0);
+  if (!rows.length) return <div className="pad"><p className="muted">This book has no table of contents.</p><p className="muted small">Use the arrows, the slider or the keyboard to move through it.</p></div>;
+  return (
+    <ul ref={ref} className="outline" role="tree" aria-label="Contents">
+      {rows.map(({ item, depth }, i) => (
+        <li key={`${item.href}-${i}`} role="treeitem" aria-selected={current === item.href} aria-level={depth + 1}>
+          <div className={`o-row nodrag${current === item.href ? " sel" : ""}`} style={{ paddingLeft: 6 + depth * 14 }}>
+            <button className="o-title" onClick={() => go?.(item.href)}>{item.label.trim() || <em>Untitled</em>}</button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function LeftRail() {
+  const isBook = useApp((s) => !!s.book);
+  if (isBook) {
+    return (
+      <aside className="rail" aria-label="Contents">
+        <div className="tabs" role="tablist"><button role="tab" aria-selected="true" className="on">Contents</button></div>
+        <div className="rail-body"><BookContents /></div>
+      </aside>
+    );
+  }
+  return <PdfRail />;
+}
+
+function PdfRail() {
   const tab = useApp((s) => s.leftTab);
   const setTab = useApp((s) => s.setLeftTab);
   const tabs: { id: LeftTab; label: string }[] = [{ id: "pages", label: "Pages" }, { id: "outline", label: "Outline" }, { id: "find", label: "Find" }];
@@ -33,6 +71,8 @@ const thumbCache = new Map<string, string>();
 function Thumb({ doc, n, rotate, docKey }: { doc: PDFDocumentProxy; n: number; rotate: number; docKey: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string | undefined>(thumbCache.get(`${docKey}:${n}`));
+  // A thumbnail slot can be reused for another document or page (same list position, different file): show that one's picture, not the old one.
+  useEffect(() => { setSrc(thumbCache.get(`${docKey}:${n}`)); }, [docKey, n]);
   useEffect(() => {
     if (src || !ref.current) return;
     const io = new IntersectionObserver(async ([e]) => {
@@ -97,13 +137,13 @@ function Pages() {
       </div>
       {changed && (
         <div className="org-apply">
-          <span>{pages.length} pages, changed. Save or Save a copy writes them into the PDF.</span>
+          <span>{pages.length} pages, changed. Save or Save as writes them into the PDF.</span>
           <button className="btn-text" onClick={() => { resetPages(); setSel(null); }}>Reset</button>
         </div>
       )}
       <ol className="thumbs">
         {pages.map((o, i) => (
-          <li key={o.id}
+          <li key={`${doc.key}-${o.id}`}
             draggable
             onDragStart={(e) => { dragFrom.current = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i + 1)); }}
             onDragEnd={() => { dragFrom.current = null; setOver(null); }}

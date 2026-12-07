@@ -51,6 +51,31 @@ pub async fn pdf_read_range(path: String, start: u64, length: u64) -> AppResult<
     Ok(Response::new(bytes))
 }
 
+/// A private copy of the file for this session (see `pdf::session`). Returns the copy's path.
+#[tauri::command]
+pub async fn pdf_session_base(state: State<'_, AppState>, path: String) -> AppResult<String> {
+    let dir = state.cache_dir.join("sessions");
+    tokio::task::spawn_blocking(move || -> AppResult<String> {
+        let dest = pdf::session::new_copy(&dir, Path::new(&path)).map_err(|e| AppError::msg(format!("Could not prepare {path} for saving: {e}")))?;
+        Ok(dest.to_string_lossy().into_owned())
+    })
+    .await?
+}
+
+/// Delete a session copy. Anything outside the sessions folder is left alone.
+#[tauri::command]
+pub async fn pdf_session_drop(state: State<'_, AppState>, path: String) -> AppResult<()> {
+    let dir = state.cache_dir.join("sessions");
+    tokio::task::spawn_blocking(move || -> AppResult<()> {
+        let p = PathBuf::from(&path);
+        if pdf::session::is_inside(&dir, &p) {
+            let _ = std::fs::remove_file(p);
+        }
+        Ok(())
+    })
+    .await?
+}
+
 /// Stable id for a document's cached data (audio, index). Hash of size + first and last 4 MB: fast on big files.
 #[tauri::command]
 pub async fn pdf_fingerprint(path: String) -> AppResult<String> {
@@ -115,7 +140,9 @@ pub async fn pdf_save_annotations(
 /// Write `doc` to `out`. When `out` is the source file it is replaced atomically, so a failed write leaves the original intact.
 fn write_output(doc: &mut lopdf::Document, src: &Path, out: &Path) -> AppResult<()> {
     let same = out == src || std::fs::canonicalize(out).ok().zip(std::fs::canonicalize(src).ok()).map(|(a, b)| a == b).unwrap_or(false);
-    if same {
+    // Replacing any existing file goes through a temporary file, so a failed write leaves it intact. Save writes from a
+    // session copy (`pdf::session`), so `out` is usually not the source even when it is the file you are saving.
+    if same || out.exists() {
         let tmp = PathBuf::from(format!("{}.saving", out.display()));
         pdf::save(doc, &tmp)?;
         std::fs::rename(&tmp, out)?;

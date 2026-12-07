@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Vellum",
-  "version": "1.0.0",
+  "version": "1.1.7",
   "identifier": "app.vellum.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && npm run stage:espeak",
     "frontendDist": "../dist"
   },
   "app": {
@@ -17,11 +17,12 @@
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "dragDropEnabled": true
+        "dragDropEnabled": true,
+        "zoomHotkeysEnabled": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost; media-src 'self' blob: data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost; media-src 'self' blob: data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline' blob:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: ipc: http://ipc.localhost"
     }
   },
   "bundle": {
@@ -45,12 +46,28 @@
         "description": "PDF document",
         "mimeType": "application/pdf",
         "role": "Viewer"
+      },
+      {
+        "ext": [
+          "epub",
+          "mobi",
+          "azw",
+          "azw3",
+          "fb2"
+        ],
+        "name": "Ebook",
+        "description": "Ebook",
+        "mimeType": "application/epub+zip",
+        "role": "Viewer"
       }
     ],
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       }
+    },
+    "resources": {
+      "resources/espeak-ng-data": "espeak-ng-data"
     }
   }
 }

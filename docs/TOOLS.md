@@ -46,7 +46,7 @@ Frontend: get_document_info, get_page_text, find_text, go_to_page, highlight_mat
 ## Deliberately not exposed
 | Feature | Why (rule above) |
 |---|---|
-| Save / Save a copy (Ctrl+S) | Overwrites the original; hard no 2. The assistant writes new files through its tools instead. |
+| Save / Save as (Ctrl+S, Ctrl+Shift+S) | Overwrites the original; hard no 2. The assistant writes new files through its tools instead. |
 | Model sources, active model, runtime paths | Hard no 1. |
 | Delete chat, delete all chats, auto-delete setting | Hard no 2 and 1. |
 | PDF load and render errors, Try again, diagnostics | Viewer plumbing for what the person sees on screen, not an action on the document. The assistant reads through its own tools. |
@@ -72,3 +72,7 @@ Frontend: get_document_info, get_page_text, find_text, go_to_page, highlight_mat
 
 ## Links
 `open_url` (Rust) opens only http, https and mailto links; see `tools/external.rs`.
+| Tabs, File menu, Close, Open, Recently opened, remembered page, the page-slider click setting | Hard no 3. Window and navigation controls; opening files for the assistant is covered by attaching files to a chat. Opening a file would also read the person's disk (hard no 1). |
+| Opening ebooks (EPUB, MOBI, AZW3, FB2, CBZ) | Hard no 3 for the reader itself. The assistant and search do not read ebooks yet; when they do, expose through `search_document` / `read_aloud`, not new tools. Listen reads ebooks from its panel; `read_aloud` stays PDF-only until the assistant can work with ebooks. |
+| Session copy of the file for saving | Hard no 2: plumbing behind Save. |
+| Touchpad and touch-screen pinch, Ctrl+0 (fit width) | Hard no 3. Viewing controls. |

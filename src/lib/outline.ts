@@ -132,6 +132,17 @@ export function flatten(tree: OutlineNode[], depth = 0): { node: OutlineNode; de
   return tree.flatMap((x) => [{ node: x, depth }, ...flatten(x.children, depth + 1)]);
 }
 
+/** The entry for the section you are reading: the last one, in outline order, whose page is the latest at or before `page`.
+ *  Entries without a page never count. Returns null before the first entry's page. */
+export function activeEntry(rows: { node: OutlineNode }[], page: number): OutlineNode | null {
+  let best: OutlineNode | null = null;
+  for (const { node: n } of rows) {
+    if (n.page === null || n.page > page) continue;
+    if (!best || n.page >= (best.page as number)) best = n;
+  }
+  return best;
+}
+
 /** Build a tree from a flat list of {title, page, level} (level 1 = top). A level can only go one deeper than the entry above. */
 export function treeFromLevels(items: { title: string; page: number | null; level: number }[]): OutlineNode[] {
   const root: OutlineNode[] = [];

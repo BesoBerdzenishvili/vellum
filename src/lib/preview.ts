@@ -40,7 +40,7 @@ export function previewPick(multiple: boolean): Promise<string[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "application/pdf";
+    input.accept = ".pdf,.epub,.mobi,.azw,.azw3,.fb2,.cbz";
     input.multiple = multiple;
     input.onchange = async () => {
       const out: string[] = [];
@@ -58,7 +58,7 @@ export function previewDrop(handler: (paths: string[]) => void) {
     e.preventDefault();
     const out: string[] = [];
     for (const f of Array.from(e.dataTransfer?.files ?? [])) {
-      if (f.name.toLowerCase().endsWith(".pdf")) out.push(previewRegister(f.name, await f.arrayBuffer()));
+      if (/\.(pdf|epub|mobi|azw3?|fb2|cbz)$/i.test(f.name)) out.push(previewRegister(f.name, await f.arrayBuffer()));
     }
     if (out.length) handler(out);
   };
@@ -109,6 +109,15 @@ export async function previewCall<T>(cmd: string, args: Record<string, unknown> 
       const f = files.get(args.path as string);
       return r(`preview-${(args.path as string).length}-${f?.byteLength ?? 0}`);
     }
+    case "pdf_session_base": {
+      const f = files.get(args.path as string);
+      if (!f) throw new Error("File not found in preview memory.");
+      return r(previewRegister(`session-${Date.now()}-${(args.path as string).replace(/^memory:\/\//, "")}`, f.slice(0)));
+    }
+    case "pdf_session_drop":
+      return r(undefined);
+    case "pdf_save_annotations":
+      return r({ outputPath: args.outputPath, written: (args.annots as unknown[]).length });
     case "sibling_path":
       return r((args.path as string).replace(/\.pdf$/i, `.${args.suffix}.pdf`));
     case "rag_index":

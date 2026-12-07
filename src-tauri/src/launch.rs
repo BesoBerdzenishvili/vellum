@@ -1,7 +1,10 @@
-//! Which command-line arguments are PDFs to open. Pure logic, no Tauri, so it is tested without a window.
+//! Which command-line arguments are documents to open (PDFs and ebooks). Pure logic, no Tauri, so it is tested without a window.
 use std::path::{Path, PathBuf};
 
-/// PDF paths found in a process's arguments (`args[0]` is the program and is skipped).
+/// File types Vellum opens: PDFs and ebooks.
+pub const OPENABLE: &[&str] = &["pdf", "epub", "mobi", "azw", "azw3", "kf8", "fb2", "fbz", "cbz"];
+
+/// Openable paths found in a process's arguments (`args[0]` is the program and is skipped).
 /// Windows hands a double-clicked file over as a plain path; some shells give `file:///` URLs.
 /// Relative paths are resolved against `cwd`. Files that do not exist are dropped. Each file appears once.
 pub fn pdf_paths_from_args(args: &[String], cwd: Option<&Path>) -> Vec<String> {
@@ -12,7 +15,7 @@ pub fn pdf_paths_from_args(args: &[String], cwd: Option<&Path>) -> Vec<String> {
             continue;
         }
         let path = from_file_url(arg).unwrap_or_else(|| PathBuf::from(arg));
-        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+        if !path.extension().is_some_and(|e| OPENABLE.iter().any(|x| e.eq_ignore_ascii_case(x))) {
             continue;
         }
         let full = if path.is_absolute() { path } else { cwd.map(|c| c.join(&path)).unwrap_or(path) };
@@ -93,6 +96,16 @@ mod tests {
         if cfg!(unix) {
             assert_eq!(pdf_paths_from_args(&args(&["vellum", &url]), None), vec![p.to_string_lossy().into_owned()]);
         }
+    }
+
+    #[test]
+    fn opens_ebooks_but_not_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["a.epub", "b.MOBI", "c.azw3", "d.txt"] { fs::write(dir.path().join(n), b"x").unwrap(); }
+        let names: Vec<String> = ["a.epub", "b.MOBI", "c.azw3", "d.txt"].iter().map(|n| dir.path().join(n).to_string_lossy().into_owned()).collect();
+        let mut a = vec!["vellum".to_string()];
+        a.extend(names.iter().cloned());
+        assert_eq!(pdf_paths_from_args(&a, None), names[..3].to_vec());
     }
 
     #[test]

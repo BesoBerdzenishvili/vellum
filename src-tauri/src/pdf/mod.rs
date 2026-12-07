@@ -5,6 +5,7 @@ pub mod merge;
 pub mod organize;
 pub mod outline;
 pub mod range;
+pub mod session;
 
 use crate::error::{AppError, AppResult};
 use lopdf::{Document, Object, StringFormat};

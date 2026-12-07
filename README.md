@@ -83,7 +83,7 @@ Ollama and LM Studio serve text and embedding models, not voices. For read-aloud
 In the Listen tab you can render a whole document once and replay it at any speed; rendered audio is cached per document.
 
 ## Privacy
-Documents, chats, the speech cache and the assistant's saved search indexes stay on your computer. The assistant only talks to the model servers you connect, which normally run locally. Attached files are read-only, and tools that write files create a new file instead of overwriting your original. Only your own Save replaces a file, and it makes no backup copy, so use Save a copy (Ctrl+Shift+S) when you want to keep the old version. Search indexes are a cache in the app's cache folder: unused ones are deleted after 30 days, the oldest go first above 1.5 GB, and Tools → Search index cache clears them by hand.
+Documents, chats, the speech cache and the assistant's saved search indexes stay on your computer. The assistant only talks to the model servers you connect, which normally run locally. Attached files are read-only, and tools that write files create a new file instead of overwriting your original. Only your own Save replaces a file, and it makes no backup copy, so use File → Save as (Ctrl+Shift+S) when you want to keep the old version. Search indexes are a cache in the app's cache folder: unused ones are deleted after 30 days, the oldest go first above 1.5 GB, and Tools → Search index cache clears them by hand.
 
 ## Documentation
 Start with [`docs/GUIDE.md`](docs/GUIDE.md) for setup, shortcuts and usage.

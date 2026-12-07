@@ -43,6 +43,9 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let cache_dir = app.path().app_cache_dir()?;
             std::fs::create_dir_all(&cache_dir)?;
+            // Point the built-in voice engine at the speech data shipped with the app, before anything can synthesize.
+            // A missing folder is reported when speech is first used, with the places that were searched.
+            let _ = tts::espeak_data::prepare_espeak(app.path().resource_dir().ok());
             let app_state = state::AppState::new(config_dir, data_dir.clone(), cache_dir);
             // Saved search indexes: drop the ones unused for 30 days, then the least used if over 1.5 GB.
             let _ = rag::store::prune_default(&app_state.index_cache_dir());
@@ -105,6 +108,8 @@ pub fn run() {
             c_pdf::pdf_stat,
             c_pdf::pdf_read_range,
             c_pdf::pdf_fingerprint,
+            c_pdf::pdf_session_base,
+            c_pdf::pdf_session_drop,
             c_pdf::sibling_path,
             c_pdf::pdf_save_annotations,
             c_pdf::pdf_organize,

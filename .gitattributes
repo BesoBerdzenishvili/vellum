@@ -1,0 +1,10 @@
+# PDFs, ebooks and images are binary. Converting their line endings corrupts them (this broke a test fixture).
+*.pdf binary
+*.epub binary
+*.mobi binary
+*.azw3 binary
+*.cbz binary
+*.png binary
+*.ico binary
+*.jpg binary
+*.onnx binary

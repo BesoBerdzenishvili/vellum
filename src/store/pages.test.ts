@@ -14,9 +14,11 @@ const { useApp, pendingPayload, isDirty } = await import("./app");
 const mark = (page: number) => ({ kind: "shape" as const, page, shape: "rect" as const, rect: [0, 0, 10, 10] as [number, number, number, number], color: [0, 0, 0] as [number, number, number], width: 1 });
 
 beforeEach(() => {
+  const pages = identityPages(4), annots: never[] = [], links: never[] = [];
   useApp.setState({
     doc: { path: "x.pdf", name: "x.pdf", key: "k", proxy: {} as never, numPages: 4, size: 1 },
-    pages: identityPages(4), annots: [], outline: [], outlineBase: "[]", links: [], past: [], future: [], currentPage: 1, selectedId: null,
+    pages, annots, outline: [], outlineBase: "[]", links, past: [], future: [], currentPage: 1, selectedId: null,
+    formValues: {}, saved: { annots, pages, links, forms: "[]", outline: "[]" },
   });
 });
 

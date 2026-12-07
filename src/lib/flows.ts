@@ -1,15 +1,14 @@
 // Multi-step document operations that need the live viewer (rendering, text extraction) plus Rust.
 import { api } from "./api";
 import { viewportRect } from "./annot";
-import { pickPdfs, pickSavePath } from "./bridge";
+import { basename, pickDocuments, pickSavePath } from "./bridge";
 import { exportPages, EXPORT_EXT, type ExportFormat } from "./export";
 import { getAllText, getPageText, renderToJpeg } from "./pdf";
 import { applyRefinement, buildOutline, linksFromContents, newNodeId, refinePrompt, type BuildResult } from "./outline";
 import { firstVirtual } from "./pages";
-import { guardUnsaved } from "./guard";
 import { buildFinders, type PiiPreset } from "./pii";
 import { findInDoc } from "./search";
-import { pendingPayload, useApp } from "../store/app";
+import { isDirty, pendingPayload, useApp } from "../store/app";
 import { useJobs } from "../store/jobs";
 import type { Rect } from "./types";
 
@@ -19,29 +18,28 @@ function requireDoc() {
   return d;
 }
 
+/** The Open dialog. Every file you pick opens in its own tab; the ones already open are just shown. */
 export async function openDialog() {
-  // Ask about unsaved changes before the file picker, so you are not asked after you chose a file.
-  if (useApp.getState().doc && !(await guardUnsaved("open"))) return;
-  const [p] = await pickPdfs(false);
-  if (p) await useApp.getState().open(p, { force: true });
+  for (const p of await pickDocuments(true)) await useApp.getState().open(p);
 }
 
-/** Save everything you changed: marks, form values, page changes, the outline and contents links.
- *  `asCopy` asks for a new file; otherwise the original is replaced (atomically, with no backup copy). */
-export async function saveDocument(asCopy: boolean): Promise<boolean> {
+/** Write everything you changed into the PDF: marks, form values, page changes, the outline and contents links.
+ *  `saveAs` asks for a file name and keeps working in that file; otherwise the open file is replaced (atomically, with no backup copy).
+ *  The viewer is not reloaded, so zoom, position and Undo history stay as they are. */
+export async function saveDocument(saveAs: boolean): Promise<boolean> {
   const s = useApp.getState();
   const d = requireDoc();
-  const { annots, forms, ops, outline, links } = pendingPayload();
-  if (!annots.length && !forms.length && !ops && !outline && !links.length) { s.notify("Nothing to save yet."); return false; }
+  if (!saveAs && !isDirty()) { s.notify("Nothing to save yet."); return false; }
   let out = d.path;
-  if (asCopy) {
-    const suggested = await api.siblingPath(d.path, "annotated");
-    const chosen = await pickSavePath(suggested, "pdf", "PDF");
+  if (saveAs) {
+    const chosen = await pickSavePath(d.path, "pdf", "PDF");
     if (!chosen) return false;
     out = chosen;
   }
-  const page = s.currentPage;
-  const res = await api.saveAnnotations(d.path, out, annots, forms, { ops, outline, links });
+  // Save always writes from the session copy: the original file plus every change made this session.
+  const base = await s.adoptBase();
+  const { annots, forms, ops, outline, links } = pendingPayload();
+  const res = await api.saveAnnotations(base, out, annots, forms, { ops, outline, links });
   const parts = [
     res.written ? `${res.written} annotation${res.written === 1 ? "" : "s"}` : "",
     forms.length ? `${forms.length} field${forms.length === 1 ? "" : "s"}` : "",
@@ -49,8 +47,8 @@ export async function saveDocument(asCopy: boolean): Promise<boolean> {
     outline ? "the outline" : "",
     links.length ? `${links.length} contents link${links.length === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
-  s.notify(`Saved ${parts.join(", ")}.`, "ok", asCopy ? res.outputPath : undefined);
-  if (!asCopy) { await s.open(res.outputPath, { force: true }); s.gotoPage(page); }
+  useApp.getState().markSaved(out);
+  s.notify(parts.length ? `Saved ${parts.join(", ")}.` : `Saved ${basename(out)}.`, "ok", saveAs ? out : undefined);
   return true;
 }
 
